@@ -6,10 +6,17 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
 ## What it does
 
 **Storefront (`/`)**
-- Browse, search (name, type, Pokédex #), and filter designs. Each card shows a
-  strip of the design's actual filament colors.
-- Each design shows its price, print time, weight and filament colors, plus a
-  "Buy online" button when it has a shop link (hidden in kiosk mode). A design
+- Starts with a question instead of a list: what's in stock, a type, a region,
+  Poké Balls, Extras, Keychains or every design. Search (name, type, region,
+  Pokédex #) is always at the top. Only choices you have designs for appear.
+- On a tablet or computer the list and the picked design sit side by side. On a
+  phone the list is one row per design, and a design opens over it; swipe or use
+  the arrows for the next one, and the phone's Back button works. Every list and
+  design has its own address, so a link to one can be shared.
+- Each design shows every version you offer (Regular, Shiny, Large, Keychain)
+  with its price and whether it's in stock, plus a "Buy online" button when it
+  has a shop link (hidden in kiosk mode). Print time, weight, filament colors and
+  the description are under "About this print". A design
   N3D hasn't sent a photo for yet shows "Photo coming soon" instead of a
   broken image (admin's Designs table shows "No photo" the same way) — sync
   again once N3D has rendered it.
@@ -20,9 +27,8 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   changes; until the cache catches up (right after a sync, or briefly for a
   brand-new design) it falls back to N3D's URL directly.
 - Browse-only: there's no cart, online ordering or payment.
-- Evolution families: each card shows a strip of N3D sprites for the design's
-  evolution line (e.g. Squirtle → Wartortle → Blastoise, "+N" for branches like
-  Eevee), and the design view shows the whole family. Only Pokémon you have a
+- Evolution families: the design view shows the whole family (e.g. Squirtle →
+  Wartortle → Blastoise) with N3D's sprites. Only Pokémon you have a
   design for appear, and tapping one opens it. After each N3D sync the server
   caches N3D's sprites in `/app/data/sprites` (re-downloading only when N3D
   changes a sprite's revision) and looks up families on PokéAPI
@@ -37,7 +43,7 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   A design can also offer a "Large" size at its own flat price you set (leave
   it blank for "not offered") — for a bigger print than N3D's own listing,
   which takes more filament/time than N3D's numbers cover so there's no
-  formula for it. It shows next to the regular price on the storefront and,
+  formula for it. It shows with the other versions in the storefront's design view and,
   independently of Shiny (a design can offer Shiny, Large, both, or neither —
   there's no combined "Large Shiny" listing), pushes to Square as its own
   "Large" item variation with `<SKU>-LARGE`.
@@ -47,9 +53,9 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   set under Keychains on the Pricing tab (N3D doesn't list them). "Offer
   keychains" turns them off everywhere. A design's own price in its Keychain
   column wins, and 0 there means that design has no keychain. Pushes to Square as a "Keychain" item
-  variation with `<SKU>-KEY`. On the storefront, a **Keychains** filter lists
-  them with their keychain price, and the design view has a Ball / Keychain
-  switch for the price, stock and details.
+  variation with `<SKU>-KEY`. On the storefront, the **Keychains** button
+  lists them with their keychain price, and the design view shows the keychain's
+  price and stock next to the other versions.
 - **Pricing:** formula for any design without a custom price:
   `(base fee + grams × per-gram + hours × per-hour) × (1 + markup%)`, with a
   minimum and optional round-up. Live preview as you type.
@@ -104,8 +110,8 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   shows the count for the Regular, Shiny and Keychain versions. See *Stockroom link* below.
 
 **Kiosk mode** for a booth tablet: open `/?kiosk=1` once on that device. Hides
-outside shop links, uses bigger buttons, and clears everything after the idle
-timeout. `/?kiosk=0` turns it off. With Stockroom linked, the kiosk refreshes its stock badges
+outside shop links, uses bigger buttons, says "Here today" instead of "In stock",
+and goes back to the start screen after the idle timeout. `/?kiosk=0` turns it off. With Stockroom linked, the kiosk refreshes its stock badges
 every minute, so a sale rung up in Square shows within about a minute.
 
 ## Deploy in Portainer

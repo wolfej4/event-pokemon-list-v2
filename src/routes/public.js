@@ -2,13 +2,14 @@
 const express = require("express");
 const crypto = require("crypto");
 const db = require("../db");
-const { unitCents, keychainCents, fmt } = require("../pricing");
+const { unitCents, shinyCents, keychainCents, fmt } = require("../pricing");
 const { buildQuotePdf } = require("../pdf");
 const logo = require("../logo");
 const sprites = require("../sprites");
 const photos = require("../photos");
 const evolutions = require("../evolutions");
 const stockroom = require("../stockroomClient");
+const { regionOf } = require("../squareCatalog");
 
 const router = express.Router();
 
@@ -40,6 +41,7 @@ function stockFor(d, stock) {
 function toPublic(d, s, have, stock) {
   const cents = unitCents(d, s.pricing);
   const kc = keychainCents(d, s.pricing);
+  const shiny = shinyCents(d, s.pricing);
   return {
     slug: d.slug,
     title: d.title,
@@ -55,6 +57,7 @@ function toPublic(d, s, have, stock) {
     price_cents: cents,
     price: fmt(cents, s.currency),
     price_is_estimate: d.price_cents == null,
+    shiny_price: shiny != null ? fmt(shiny, s.currency) : null,
     large_price: d.large_price_cents != null ? fmt(d.large_price_cents, s.currency) : null,
     shop_url: d.shop_url || null,
     // the character's sprite printed flat with a ring; drawn from the sprite below
@@ -65,6 +68,7 @@ function toPublic(d, s, have, stock) {
     family: have ? familyFor(d, have) : null,
     pokemon: d.pokemon ? {
       name: d.pokemon.name, pokedex_number: d.pokemon.pokedex_number,
+      region: regionOf(d.pokemon.pokedex_number),
       types: d.pokemon.types, description: d.pokemon.description
     } : null,
     filaments: (d.filaments || []).map(f => ({ color: f.color, series: f.series, hex_color: f.hex_color, weight_grams: f.weight_grams }))
