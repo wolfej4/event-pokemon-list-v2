@@ -5,7 +5,7 @@
 
   var designs = [], bySlug = {}, settings = {}, loaded = false;
   var view = { kind:"start", value:"" }, sortBy = "dex";
-  var shown = [], currentSlug = null; // list order, for stepping through designs
+  var shown = [], current = null; // keys in list order, for stepping through designs
   var beforeSearch = "#/";            // where clearing the search box goes back to
   var lastFocus = null;
 
@@ -21,8 +21,8 @@
 
   // the kiosk stands next to the shelf; everyone else may be at home
   var WORDS = kiosk
-    ? { title:"Here today", some:"here today", count:"here now", line:"you can take home now" }
-    : { title:"In stock", some:"in stock", count:"in stock", line:"ready now, no wait for printing" };
+    ? { title:"Here today", count:"here now", line:"you can take home now" }
+    : { title:"In stock", count:"in stock", line:"ready now, no wait for printing" };
 
   var TYPE_COLORS = {
     grass:"#5FB65B", fire:"#EC8A3A", water:"#4F93DE", electric:"#EDC92F", psychic:"#E4648F", normal:"#A3A8A3",
@@ -30,6 +30,7 @@
     ice:"#74CFCF", fighting:"#C24F46", fairy:"#E78FCA", dragon:"#6D5BE0", dark:"#64554B", steel:"#8A99A9"
   };
   var REGIONS = ["Kanto", "Johto", "Hoenn", "Sinnoh", "Unova", "Kalos", "Alola", "Galar", "Paldea"];
+  var BANDS = { stock:{ c:"#1C7C45", k:"#FFFFFF" }, keychains:{ c:"#2B4BD9", k:"#FFFFFF" } }; // the two big buttons on the start screen
   var CATEGORIES = { standard:"Poké Balls", model:"Extras" };
 
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
@@ -41,6 +42,11 @@
   function typesOf(d){ return ((d.pokemon && d.pokemon.types) || []).map(function(t){ return String(t).toLowerCase(); }); }
   function regionOf(d){ return (d.pokemon && d.pokemon.region) || ""; }
   function money(s){ return esc(String(s || "").replace(/\.00$/, "")); } // "$16.00" reads faster as "$16"
+  function printTime(t){ // N3D sends "3:32:04", or "0:00:00" when it doesn't know
+    var m = /^(\d+):(\d\d)(?::\d\d)?$/.exec(t || "");
+    if (!m) return t || "";
+    return [Number(m[1]) ? Number(m[1]) + " h" : "", Number(m[2]) ? Number(m[2]) + " min" : ""].filter(Boolean).join(" ");
+  }
   function plural(n, word){ return n + " " + word + (n === 1 ? "" : "s"); }
   function colorStyle(hex){ // background plus whichever text color reads better on it
     var n = parseInt(hex.slice(1), 16);
@@ -85,44 +91,44 @@
     if (showName === false) { $("brand").classList.add("sr-only"); light.alt = dark.alt = ""; }
   }
 
-  // ---------- stock (from Stockroom; d.stock is null for designs it doesn't track) ----------
-  function inStock(d, version){ return !!d.stock && d.stock[version] > 0; }
-  function anyInStock(d){ return inStock(d, "regular") || inStock(d, "shiny") || (!!d.keychain && inStock(d, "keychain")); }
-  function stockBadge(d){ // on a list item
-    if (!d.stock) return "";
-    var on = "";
-    if (keychainView()) {
-      if (!("keychain" in d.stock)) return "";
-      on = inStock(d, "keychain") ? WORDS.title : "";
-    } else if (inStock(d, "regular")) on = WORDS.title;
-    else if (inStock(d, "shiny")) on = "Shiny " + WORDS.some;
-    else if (d.keychain && inStock(d, "keychain")) on = "Keychain " + WORDS.some;
-    return on ? '<span class="stock in">' + on + '</span>' : '<span class="stock">Made to order</span>';
+  // ---------- what's for sale ----------
+  // A keychain is its own product, separate from the ball with the same design.
+  // Lists hold keys: "pikachu-ball" for the ball, "k:pikachu-ball" for the keychain.
+  function keyOf(slug, kc){ return (kc ? "k:" : "") + slug; }
+  // N3D's titles start with the Pokédex number ("0001 - Bulbasaur - Christmas"); the page shows that separately
+  function titleName(d){ var t = d.title || ""; return (d.pokemon && t.replace(/^\d{3,4}\s*-?\s+/, "")) || t; }
+  function product(key){
+    var kc = /^k:/.test(key || ""), d = key ? bySlug[key.replace(/^k:/, "")] : null;
+    return d && (!kc || d.keychain) ? { key:key, d:d, kc:kc, name: titleName(d) + (kc ? " Keychain" : ""), price: kc ? d.keychain.price : d.price } : null;
   }
-  function stockTag(d, version){ // in the design view
-    if (!d.stock) return "";
-    if (version === "large") return '<span class="stock">Made to order</span>'; // Stockroom doesn't count this size
-    if (!(version in d.stock)) return "";
-    return d.stock[version] > 0 ? '<span class="stock in">' + d.stock[version] + " " + WORDS.count + '</span>' : '<span class="stock">Made to order</span>';
+  function products(kc){ return designs.filter(function(d){ return !kc || d.keychain; }).map(function(d){ return product(keyOf(d.slug, kc)); }); }
+
+  // ---------- stock (from Stockroom; d.stock is null for designs it doesn't track) ----------
+  function countOf(x){ var n = x.d.stock && x.d.stock[x.kc ? "keychain" : "regular"]; return n == null ? null : n; } // null: not tracked
+  function stockBadge(x, withCount){
+    var n = countOf(x);
+    if (n === null) return "";
+    return n > 0 ? '<span class="stock in">' + (withCount ? n + " " + WORDS.count : WORDS.title) + '</span>' : '<span class="stock">Made to order</span>';
   }
 
   // ---------- where we are, kept in the URL so the phone's Back button works ----------
   // #/  #/stock  #/type/fire  #/region/Kanto  #/category/standard  #/keychains  #/all  #/search/eevee
-  // and any list followed by /design/<slug>
+  // and any list followed by /design/<slug> or /keychain/<slug>
   function decode(s){ try { return decodeURIComponent(s); } catch(e){ return s; } }
   function parse(hash){
-    var m = /^#\/(.*?)(?:\/design\/([^/]+))?$/.exec(hash || ""), parts = m ? m[1].split("/") : [""];
-    var kind = parts[0], value = decode(parts.slice(1).join("/")), slug = m && m[2] ? decode(m[2]) : null;
+    var m = /^#\/(.*?)(?:\/(design|keychain)\/([^/]+))?$/.exec(hash || ""), parts = m ? m[1].split("/") : [""];
+    var kind = parts[0], value = decode(parts.slice(1).join("/")), slug = m && m[3] ? decode(m[3]) : "", kc = !!m && m[2] === "keychain";
     var ok = { stock:1, keychains:1, all:1 }[kind] ||
       (kind === "type" && TYPE_COLORS.hasOwnProperty(value)) ||
       (kind === "region" && REGIONS.indexOf(value) > -1) ||
       (kind === "category" && CATEGORIES.hasOwnProperty(value)) || (kind === "search" && value);
-    if (!ok) return { view:{ kind:"start", value:"" }, slug:null };
-    return { view:{ kind:kind, value:value }, slug: bySlug.hasOwnProperty(slug) ? slug : null };
+    if (!ok) return { view:{ kind:"start", value:"" }, key:null };
+    return { view:{ kind:kind, value:value }, key: bySlug.hasOwnProperty(slug) && product(keyOf(slug, kc)) ? keyOf(slug, kc) : null };
   }
-  function hashOf(v, slug){
+  function hashOf(v, key){
+    var x = product(key);
     if (v.kind === "start") return "#/";
-    return "#/" + v.kind + (v.value ? "/" + encodeURIComponent(v.value) : "") + (slug ? "/design/" + encodeURIComponent(slug) : "");
+    return "#/" + v.kind + (v.value ? "/" + encodeURIComponent(v.value) : "") + (x ? (x.kc ? "/keychain/" : "/design/") + encodeURIComponent(x.d.slug) : "");
   }
   function go(hash, replace, state){
     if (hash !== location.hash) history[replace ? "replaceState" : "pushState"](state || null, "", location.pathname + location.search + hash);
@@ -149,26 +155,28 @@
     }
     if (split()) {
       closeSheet();
-      showBeside(at.slug || shown[0] || null);
-    } else if (at.slug) openSheet(at.slug);
+      showBeside(at.key || shown[0] || null);
+    } else if (at.key) openSheet(at.key);
     else closeSheet();
   }
 
-  function keychainView(){ return view.kind === "keychains"; }
-  function matches(d){
-    switch (view.kind) {
-      case "stock": return anyInStock(d);
-      case "keychains": return !!d.keychain;
-      case "type": return typesOf(d).indexOf(view.value) > -1;
-      case "region": return regionOf(d) === view.value;
-      case "category": return d.category === view.value;
-      case "search":
-        var p = d.pokemon || {};
-        var hay = fold([d.title, d.slug, p.name, p.pokedex_number ? "#" + p.pokedex_number : "", typesOf(d).join(" "), regionOf(d),
-          CATEGORIES[d.category], d.keychain ? "keychain keychains" : ""].join(" "));
-        return fold(view.value).split(/\s+/).every(function(w){ return hay.indexOf(w) > -1; });
-      default: return true;
+  // balls for most lists, keychains for theirs, both when searching or looking at stock
+  function listed(){
+    if (view.kind === "keychains") return products(true);
+    if (view.kind === "stock") return products(false).concat(products(true)).filter(function(x){ return countOf(x) > 0; });
+    if (view.kind === "search") {
+      var words = fold(view.value).split(/\s+/);
+      return products(false).concat(products(true)).filter(function(x){
+        var d = x.d, p = d.pokemon || {};
+        var hay = fold([x.name, x.kc ? "keychains" : d.title + " " + d.slug, p.name, p.pokedex_number ? "#" + p.pokedex_number : "", typesOf(d).join(" "), regionOf(d),
+          CATEGORIES[d.category]].join(" "));
+        return words.every(function(w){ return hay.indexOf(w) > -1; });
+      });
     }
+    return products(false).filter(function(x){
+      return view.kind === "type" ? typesOf(x.d).indexOf(view.value) > -1 : view.kind === "region" ? regionOf(x.d) === view.value
+        : view.kind === "category" ? x.d.category === view.value : true;
+    });
   }
   function titleOf(v){
     return { start:"Find your Pokémon", stock:WORDS.title, keychains:"Keychains", all:"Every design", search:"Search",
@@ -176,7 +184,7 @@
   }
 
   // ---------- sort ----------
-  function byName(a, b){ return (a.title || "").localeCompare(b.title || "", undefined, { numeric:true, sensitivity:"base" }); }
+  function byName(a, b){ return titleName(a).localeCompare(titleName(b), undefined, { numeric:true, sensitivity:"base" }); }
   function dexOf(d){ var n = Number(d.pokemon && d.pokemon.pokedex_number); return n > 0 ? n : Infinity; }
   function timeOf(d){ var t = Date.parse(d.added_at || ""); return isNaN(t) ? null : t; }
   function byTime(dir){ // undated designs go last either way
@@ -199,7 +207,7 @@
 
   // ---------- drawing ----------
   function draw(){
-    var start = view.kind === "start", color = view.kind === "type" ? colorStyle(TYPE_COLORS[view.value]) : view.kind === "stock" ? { c:"#1C7C45", k:"#FFFFFF" } : null;
+    var start = view.kind === "start", color = view.kind === "type" ? colorStyle(TYPE_COLORS[view.value]) : BANDS[view.kind] || null;
     document.body.dataset.view = start ? "start" : "list";
     document.body.classList.toggle("split", split());
     $("head").style.cssText = color ? "--head:" + color.c + ";--head-ink:" + color.k : "";
@@ -212,15 +220,23 @@
 
   function spriteImg(d){ return '<img alt="" loading="lazy" src="' + esc(safeSrc(d.sprite)) + '">'; }
   function pill(v, label, n){ return '<button type="button" class="pill" data-go="' + esc(hashOf(v)) + '">' + esc(label) + ' <span>' + n + '</span></button>'; }
+  function band(kind, title, line, from){ // a big button with a few of its sprites
+    var pics = from.filter(function(x){ return x.d.sprite; }), every = Math.max(1, Math.floor(pics.length / 3));
+    pics = pics.filter(function(x, i){ return i % every === (kind === "keychains" ? every >> 1 : 0); }).slice(0, 3); // different ones on each
+    return '<button type="button" class="band" data-go="#/' + kind + '" style="--c:' + BANDS[kind].c + ';--k:' + BANDS[kind].k + '"><span><b>' + title + '</b>' + line + '</span>' +
+      '<span class="balls">' + pics.map(function(x){ return spriteImg(x.d); }).join("") + '</span></button>';
+  }
   function drawStart(){
-    var h = "", stocked = designs.filter(anyInStock), ranked = designs.slice().sort(SORTS.dex);
-    if (stocked.length) {
-      var pics = stocked.filter(function(d){ return d.sprite; }), every = Math.max(1, Math.floor(pics.length / 5));
-      pics = pics.filter(function(d, i){ return i % every === 0; }).slice(0, 5);
-      h += '<button type="button" class="today" data-go="#/stock"><span><b>' + WORDS.title + '</b>' + plural(stocked.length, "design") + " " + WORDS.line + '</span>' +
-        '<span class="balls">' + pics.map(spriteImg).join("") + '</span></button>';
+    var h = "", ranked = designs.slice().sort(SORTS.dex);
+    var stocked = products(false).concat(products(true)).filter(function(x){ return countOf(x) > 0; }), keychains = products(true);
+    if (stocked.length) h += band("stock", WORDS.title, stocked.length + " " + WORDS.line, stocked);
+    if (keychains.length) { // keychains off in admin: no button
+      keychains.sort(function(a, b){ return a.d.keychain.price_cents - b.d.keychain.price_cents; });
+      var low = keychains[0].price, same = keychains[keychains.length - 1].price === low;
+      h += band("keychains", "Keychains", plural(keychains.length, "design") + ", " + (same ? money(low) + " each" : "from " + money(low)), products(true));
     }
-    var or = stocked.length ? "Or pick" : "Pick";
+    var or = h ? "Or pick" : "Pick";
+    if (h) h = '<div class="bands">' + h + '</div>';
     var used = {}; // a different Pokémon on every tile
     var types = Object.keys(TYPE_COLORS).map(function(t){
       var of = ranked.filter(function(d){ return typesOf(d).indexOf(t) > -1; });
@@ -243,24 +259,23 @@
       var n = designs.filter(function(d){ return d.category === c; }).length;
       if (n) h += pill({ kind:"category", value:c }, CATEGORIES[c], n);
     });
-    var kc = designs.filter(function(d){ return d.keychain; }).length; // keychains off: no button
-    if (kc) h += pill({ kind:"keychains", value:"" }, "Keychains", kc);
     $("start").innerHTML = h + pill({ kind:"all", value:"" }, "Every design", designs.length) + '</div>';
   }
 
-  // "Bulbasaur Keychain": the keychain is the Pokémon, not the ball design
-  function keychainName(d){ return (d.pokemon && d.pokemon.name ? nameOf(d.slug) : d.title) + " Keychain"; }
-  function photoHtml(d, lazy){
-    return d.image_url ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(d.title) + '"') + ' src="' + esc(safeSrc(d.image_url)) + '">' : '<span class="no-photo">Photo coming soon</span>';
+  // N3D's picture of the keychain, or the design's photo until there is one
+  function photoOf(x){ return safeSrc((x.kc && x.d.keychain.image_url) || x.d.image_url); }
+  function photoHtml(x, lazy){
+    var src = photoOf(x);
+    return src ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(x.name) + '"') + ' src="' + esc(src) + '">' : '<span class="no-photo">Photo coming soon</span>';
   }
   function drawList(){
-    var kc = keychainView(), list = designs.filter(matches).sort(SORTS[sortBy] || SORTS.dex);
-    shown = list.map(function(d){ return d.slug; });
-    $("count").textContent = plural(list.length, kc ? "keychain" : "design");
-    $("grid").innerHTML = list.map(function(d){
-      return '<button type="button" class="item" data-open="' + esc(d.slug) + '"><span class="thumb">' + photoHtml(d, true) + (d.is_extra ? '<span class="limited">Limited</span>' : '') + '</span>' +
-        '<b>' + esc(kc ? keychainName(d) : d.title) + '</b>' +
-        '<span class="price">' + money(kc ? d.keychain.price : d.price) + '</span>' + stockBadge(d) + '</button>';
+    var sort = SORTS[sortBy] || SORTS.dex;
+    var list = listed().sort(function(a, b){ return sort(a.d, b.d) || a.kc - b.kc; }); // a ball, then its keychain
+    shown = list.map(function(x){ return x.key; });
+    $("count").textContent = plural(list.length, { keychains:"keychain", stock:"item", search:"result" }[view.kind] || "design");
+    $("grid").innerHTML = list.map(function(x){
+      return '<button type="button" class="item" data-open="' + esc(x.key) + '"><span class="thumb">' + photoHtml(x, true) + (x.d.is_extra && !x.kc ? '<span class="limited">Limited</span>' : '') + '</span>' +
+        '<b>' + esc(x.name) + '</b><span class="price">' + money(x.price) + '</span>' + stockBadge(x) + '</button>';
     }).join("") || '<div class="empty">' + (view.kind === "search"
       ? 'No designs match "' + esc(view.value) + '". Check the spelling, or start over and pick a type.'
       : view.kind === "stock" ? "Nothing is in stock right now. Every design can be made to order." : "No designs here yet.") +
@@ -274,71 +289,80 @@
     var d = bySlug[slug], n = d ? ((d.pokemon && d.pokemon.name) || d.title) : "";
     return n.replace(/(^|[\s-])([a-z])/g, function(m, sep, c){ return sep + c.toUpperCase(); }); // N3D sends "squirtle"
   }
-  function familyHtml(d){
+  // on a keychain, the family is the other keychains
+  function familyHtml(x){
+    var d = x.d, stages = [];
     if (!d.family) return "";
-    var stages = [];
     (function walk(nodes, depth){
-      nodes.forEach(function(n){ (stages[depth] = stages[depth] || []).push(n.slug); walk(n.to, depth + 1); });
+      nodes.forEach(function(n){ if (product(keyOf(n.slug, x.kc))) (stages[depth] = stages[depth] || []).push(n.slug); walk(n.to, depth + 1); });
     })(d.family, 0);
+    stages = stages.filter(Boolean);
+    if (stages.reduce(function(n, stage){ return n + stage.length; }, 0) < 2) return "";
     return '<div><h3>Evolution family</h3><div class="fam">' + stages.map(function(stage){
       return stage.map(function(slug){
         var m = bySlug[slug], src = m ? safeSrc(m.sprite || m.image_url) : "";
         var inner = (src ? '<img alt="" src="' + esc(src) + '">' : '') + '<span>' + esc(nameOf(slug)) + '</span>';
         return slug === d.slug ? '<span class="mon me" aria-current="true">' + inner + '</span>'
-          : '<button type="button" class="mon" data-open="' + esc(slug) + '">' + inner + '</button>';
+          : '<button type="button" class="mon" data-open="' + esc(keyOf(slug, x.kc)) + '">' + inner + '</button>';
       }).join("");
     }).join('<span class="arr" aria-hidden="true">\u2192</span>') + '</div></div>';
   }
 
   // ---------- one design ----------
-  function detailHtml(d, titleId){
-    var p = d.pokemon || {}, types = typesOf(d).map(cap);
+  function detailHtml(key, titleId){
+    var x = product(key), d = x.d, p = d.pokemon || {}, types = typesOf(d).map(cap);
     var sub = [p.pokedex_number ? "No. " + p.pokedex_number : "", types.length ? types.join(" and ") + " type" : ""].filter(Boolean).join(", ") || CATEGORIES[d.category] || "";
-    var versions = [["regular", "Regular", d.price]];
-    if (d.shiny_price) versions.push(["shiny", "Shiny", d.shiny_price]);
-    if (d.large_price) versions.push(["large", "Large", d.large_price]);
-    if (d.keychain) versions[keychainView() ? "unshift" : "push"](["keychain", "Keychain", d.keychain.price, "Flat with a hoop, 4\u20135 cm"]);
-    var h = '<div class="photo">' + photoHtml(d) + '</div><div class="info"><div><h2 id="' + titleId + '">' + esc(d.title) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div>';
-    h += '<ul class="versions">' + versions.map(function(v){
-      return '<li><b>' + v[1] + (v[3] ? '<small>' + v[3] + '</small>' : '') + '</b>' + stockTag(d, v[0]) + '<span class="price">' + money(v[2]) + '</span></li>';
-    }).join("") + '</ul>';
+    var large = !x.kc && d.large_price, made = countOf(x) === null ? "" : '<span class="stock">Made to order</span>'; // Stockroom doesn't count Large
+    var h = '<div class="photo">' + photoHtml(x) + '</div><div class="info"><div><h2 id="' + titleId + '">' + esc(x.name) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div>';
+    h += '<ul class="versions"><li><b>' + (large ? "Regular" : "Price") + '</b>' + stockBadge(x, true) + '<span class="price">' + money(x.price) + '</span></li>' +
+      (large ? '<li><b>Large</b>' + made + '<span class="price">' + money(d.large_price) + '</span></li>' : '') + '</ul>';
     if (!kiosk && safeUrl(d.shop_url)) h += '<a class="btn primary buy" href="' + esc(d.shop_url) + '" target="_blank" rel="noopener">Buy online</a>';
-    h += familyHtml(d);
-    var made = [d.print_time ? "Takes " + esc(d.print_time) + " to print" : "", d.total_weight_grams ? "weighs " + Math.round(d.total_weight_grams) + " g" : ""].filter(Boolean).join(" and ");
+    h += familyHtml(x);
+    if (x.kc) {
+      var mins = d.keychain.print_minutes, colors = (d.keychain.colors || []).map(function(c){
+        return '<li><span class="swatch" style="background:' + safeColor(c.hex_color) + '"></span><span>' + esc(c.color) + '</span></li>';
+      }).join("");
+      h += '<p class="kc-about">The pixel sprite printed flat in full color, with a hoop for your keys or bag. 4\u20135 cm across and 4 mm thick.</p>';
+      if (mins || colors) h += '<details class="about"><summary>About this print</summary>' +
+        (mins ? '<p>Takes ' + printTime(Math.floor(mins / 60) + ":" + ("0" + Math.round(mins % 60)).slice(-2)) + ' to print.</p>' : '') +
+        (colors ? '<ul class="filaments">' + colors + '</ul>' : '') + '</details>';
+      return h + '</div>';
+    }
+    var facts = [printTime(d.print_time) ? "Takes " + esc(printTime(d.print_time)) + " to print" : "", d.total_weight_grams ? "weighs " + Math.round(d.total_weight_grams) + " g" : ""].filter(Boolean).join(" and ");
     var filaments = (d.filaments || []).map(function(f){
       return '<li><span class="swatch" style="background:' + safeColor(f.hex_color) + '"></span><span>' + esc(f.color) + (f.series ? ' <small>' + esc(f.series) + '</small>' : '') + '</span>' +
         '<span>' + (f.weight_grams ? Math.round(f.weight_grams) + " g" : "") + '</span></li>';
     }).join("");
-    if (p.description || made || filaments) h += '<details class="about"><summary>About this print</summary>' +
-      (p.description ? '<p>' + esc(p.description) + '</p>' : '') + (made ? '<p>' + cap(made) + '.</p>' : '') +
+    if (p.description || facts || filaments) h += '<details class="about"><summary>About this print</summary>' +
+      (p.description ? '<p>' + esc(p.description) + '</p>' : '') + (facts ? '<p>' + cap(facts) + '.</p>' : '') +
       (filaments ? '<ul class="filaments">' + filaments + '</ul>' : '') + '</details>';
     return h + '</div>';
   }
 
-  function showBeside(slug){
-    var changed = slug !== currentSlug || !$("side").innerHTML;
-    currentSlug = slug;
+  function showBeside(key){
+    var changed = key !== current || !$("side").innerHTML;
+    current = key;
     [].forEach.call($("grid").querySelectorAll(".item"), function(b){
-      if (b.dataset.open === slug) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+      if (b.dataset.open === key) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
     });
-    if (!slug) { $("side").innerHTML = ""; return; }
-    if (changed) { $("side").innerHTML = detailHtml(bySlug[slug], "side-title"); $("side").scrollTop = 0; }
+    if (!key) { $("side").innerHTML = ""; return; }
+    if (changed) { $("side").innerHTML = detailHtml(key, "side-title"); $("side").scrollTop = 0; }
   }
 
   function sheetBar(){
-    var i = shown.indexOf(currentSlug), n = shown.length;
+    var i = shown.indexOf(current), n = shown.length;
     return (i > -1 && n > 1 ? '<button type="button" class="step" data-step="-1" aria-label="Previous design"' + (i === 0 ? " disabled" : "") + '>\u2039</button>' +
       '<span class="pos">' + (i + 1) + ' of ' + n + '</span>' +
       '<button type="button" class="step" data-step="1" aria-label="Next design"' + (i === n - 1 ? " disabled" : "") + '>\u203a</button>' : '') +
       '<button type="button" class="close" data-close>Close</button>';
   }
-  function openSheet(slug){
-    var was = $("sheet").hidden ? null : currentSlug, body = $("sheet-body"), bar = $("sheet-bar");
-    if (was === slug) return;
-    var dir = was ? (shown.indexOf(slug) < shown.indexOf(was) ? -1 : 1) : 0;
+  function openSheet(key){
+    var was = $("sheet").hidden ? null : current, body = $("sheet-body"), bar = $("sheet-bar");
+    if (was === key) return;
+    var dir = was ? (shown.indexOf(key) < shown.indexOf(was) ? -1 : 1) : 0;
     var step = document.activeElement && document.activeElement.dataset.step;
-    currentSlug = slug;
-    body.innerHTML = detailHtml(bySlug[slug], "sheet-title");
+    current = key;
+    body.innerHTML = detailHtml(key, "sheet-title");
     bar.innerHTML = sheetBar();
     body.classList.remove("from-left", "from-right");
     if (dir) { void body.offsetWidth; body.classList.add(dir > 0 ? "from-right" : "from-left"); } // restart the slide
@@ -351,31 +375,31 @@
     body.scrollTop = 0;
     ((step && bar.querySelector('[data-step="' + step + '"]:not([disabled])')) || bar.querySelector("[data-close]")).focus({ preventScroll:true });
     // warm up the neighbors' photos so swiping feels instant
-    var i = shown.indexOf(slug);
-    if (i > -1) [shown[i - 1], shown[i + 1]].forEach(function(s){ if (s && bySlug[s].image_url) new Image().src = safeSrc(bySlug[s].image_url); });
+    var i = shown.indexOf(key);
+    if (i > -1) [shown[i - 1], shown[i + 1]].forEach(function(s){ var x = product(s); if (x && photoOf(x)) new Image().src = photoOf(x); });
   }
   function closeSheet(){
     if ($("sheet").hidden) return;
     $("sheet").hidden = true;
     document.body.style.overflow = "";
     [$("head"), $("results"), $("site-footer")].forEach(function(el){ el.inert = false; });
-    currentSlug = null;
+    current = null;
     if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll:true });
   }
 
   // On a phone, opening a design is a step Back can undo. Moving between
   // designs isn't, so Back never has to walk through each one.
-  function openDesign(slug){
+  function openDesign(key){
     var sheetOpen = !$("sheet").hidden;
-    go(hashOf(view, slug), split() || sheetOpen, split() ? null : sheetOpen ? history.state : { sheet:true });
+    go(hashOf(view, key), split() || sheetOpen, split() ? null : sheetOpen ? history.state : { sheet:true });
   }
   function leaveSheet(){
     if (history.state && history.state.sheet) history.back();
     else go(hashOf(view), true);
   }
   function step(dir){
-    var next = shown[shown.indexOf(currentSlug) + dir];
-    if (shown.indexOf(currentSlug) < 0 || !next) return;
+    var next = shown[shown.indexOf(current) + dir];
+    if (shown.indexOf(current) < 0 || !next) return;
     openDesign(next);
     if (split()) { var b = $("grid").querySelector('[aria-current="true"]'); if (b) b.scrollIntoView({ block:"nearest" }); }
   }
@@ -450,12 +474,12 @@
       draw();
       $("list").scrollTop = top;
       var box = $("sheet").hidden ? $("side") : $("sheet-body");
-      if (currentSlug && view.kind !== "start") {
+      if (current && view.kind !== "start") {
         var y = box.scrollTop, about = box.querySelector(".about"), wasOpen = about && about.open;
-        box.innerHTML = detailHtml(bySlug[currentSlug], box === $("side") ? "side-title" : "sheet-title");
+        box.innerHTML = detailHtml(current, box === $("side") ? "side-title" : "sheet-title");
         if (wasOpen) box.querySelector(".about").open = true;
         box.scrollTop = y;
-        if (box === $("side")) showBeside(currentSlug); else $("sheet-bar").innerHTML = sheetBar();
+        if (box === $("side")) showBeside(current); else $("sheet-bar").innerHTML = sheetBar();
       }
       if (focus && !focus.isConnected) {
         var again = [].find.call(document.querySelectorAll("[data-open],[data-go]"), function(b){ return (open && b.dataset.open === open) || (goTo && b.dataset.go === goTo); });

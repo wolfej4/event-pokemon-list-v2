@@ -14,6 +14,7 @@ const rateLimit = require("../rateLimit");
 const version = require("../version");
 const logo = require("../logo");
 const enrich = require("../enrich");
+const keychains = require("../keychains");
 const photos = require("../photos");
 const catalog = require("../squareCatalog");
 const { SQ_FIELDS, squareIdsFor } = require("../squareIds");
@@ -51,7 +52,8 @@ router.get("/status", (req, res) => {
     stockroom: stockroom.configured(),
     squareWebhook: !!process.env.SQUARE_WEBHOOK_SIGNATURE_KEY,
     storageError: db.writeError(),
-    enrich: enrich.state
+    enrich: enrich.state,
+    keychains: keychains.summary()
   });
 });
 
@@ -261,7 +263,7 @@ router.post("/sync", async (req, res) => {
       }
     });
     if (result.cursor) db.updateSettings({ lastCursor: result.cursor });
-    enrich.run(); // sprites and evolution families, in the background
+    enrich.run(); // sprites, photos, evolution families and keychains, in the background
     res.json({ ok: true, added, updated, seen: result.total, noImage });
   } catch (e) {
     res.status(e.isAuth ? 502 : 500).json({ error: e.message || "Sync failed." });

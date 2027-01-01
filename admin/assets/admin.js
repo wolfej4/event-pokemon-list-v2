@@ -44,13 +44,14 @@
     [].forEach.call(document.querySelectorAll("[data-panel]"), function(p){ p.hidden = p.dataset.panel !== b.dataset.tab; });
     if (b.dataset.tab === "quotes") loadQuotes();
     if (b.dataset.tab === "square") checkSquareJob();
+    if (b.dataset.tab === "pricing") api("/status").then(function(s){ status = s; fillKeychains(); }).catch(function(){});
     if (b.dataset.tab === "inventory") initInventory();
   });
 
   function boot(){
     Promise.all([api("/settings"), api("/status")]).then(function(r){
       settings = r[0]; status = r[1];
-      fillSettings(); fillSmtp(); fillN3dKey(); fillSquareToken(); fillPricing(); renderConn(); renderLogos(); renderStorageAlert(); fillVersion();
+      fillSettings(); fillSmtp(); fillN3dKey(); fillSquareToken(); fillPricing(); fillKeychains(); renderConn(); renderLogos(); renderStorageAlert(); fillVersion();
       startOrderWatch();
       var tab = location.hash.slice(1) === "orders" ? "quotes" : location.hash.slice(1);
       var tabBtn = tab && document.querySelector('.tabs [data-tab="' + tab.replace(/[^a-z]/g, "") + '"]');
@@ -76,6 +77,47 @@
     return '<span class="pill">Not pushed</span>';
   }
 
+  // Click a column title to sort by it, again to reverse. Blanks stay at the
+  // bottom either way, so the designs you've filled in come first.
+  var dSort = { col:"title", dir:1 };
+  var SORT_BY = {
+    title: function(d){ return d.title || d.slug; },
+    formula: function(d){ return d.formula_cents; },
+    price: function(d){ return d.price_cents; },
+    large: function(d){ return d.large_price_cents; },
+    keychain: function(d){ return d.keychain_price_cents != null ? d.keychain_price_cents : d.keychain_effective_cents; }, // what the cell shows
+    shop: function(d){ return d.shop_url; },
+    visible: function(d){ return d.visible !== false ? 0 : 1; },
+    square: function(d){ // needs attention, pushed, not pushed
+      if (d.square_error) return 0;
+      if (!d.square_item_id) return 3;
+      return d.square_image_error || d.square_categories_error || !d.square_image_ok ? 1 : 2;
+    }
+  };
+  function byText(a, b){ return String(a).localeCompare(String(b), undefined, { numeric:true, sensitivity:"base" }); }
+  function compareDesigns(a, b){
+    var x = SORT_BY[dSort.col](a), y = SORT_BY[dSort.col](b), noX = x == null || x === "", noY = y == null || y === "";
+    if (noX !== noY) return noX ? 1 : -1;
+    var c = noX ? 0 : typeof x === "number" ? x - y : byText(x, y);
+    return c * dSort.dir || byText(SORT_BY.title(a), SORT_BY.title(b));
+  }
+  function showSort(){
+    [].forEach.call($("d-head").querySelectorAll("[data-col]"), function(th){
+      if (th.dataset.col === dSort.col) th.setAttribute("aria-sort", dSort.dir > 0 ? "ascending" : "descending");
+      else th.removeAttribute("aria-sort");
+    });
+  }
+  $("d-head").addEventListener("click", function(e){
+    var th = e.target.closest("[data-col]"); if (!th) return;
+    dSort = { col: th.dataset.col, dir: th.dataset.col === dSort.col ? -dSort.dir : 1 };
+    showSort();
+    // move the rows instead of redrawing them, so prices typed but not saved yet stay put
+    var of = {}, body = $("rows"); designs.forEach(function(d){ of[d.slug] = d; });
+    [].slice.call(body.children).sort(function(a, b){ return compareDesigns(of[a.dataset.slug], of[b.dataset.slug]); })
+      .forEach(function(tr){ body.appendChild(tr); });
+  });
+  showSort();
+
   function renderRows(){
     var q = $("d-search").value.trim().toLowerCase(), f = $("d-filter").value;
     var list = designs.filter(function(d){
@@ -85,7 +127,7 @@
       if (f === "override") return d.price_cents != null;
       if (f === "unpushed") return !d.square_item_id;
       return true;
-    });
+    }).sort(compareDesigns);
     var vis = designs.filter(function(d){ return d.visible !== false; }).length;
     $("design-summary").textContent = designs.length ? (designs.length + " designs, " + vis + " visible on the store" +
       (settings.lastCursor ? ". Last N3D change: " + new Date(settings.lastCursor).toLocaleDateString() : "")) :
@@ -104,10 +146,10 @@
           ? '<input class="input kc-in" type="number" min="0" step="0.01" aria-label="Keychain price" title="Blank uses the keychain formula on the Pricing tab. 0 = this design has no keychain." placeholder="' +
               (settings.pricing && settings.pricing.keychainsOn !== false ? money(keychainFormula(settings.pricing)) : "Off") + '" value="' +
               (d.keychain_price_cents != null ? (d.keychain_price_cents/100).toFixed(2) : "") + '">'
-          : '<span class="muted" title="Only character designs come as keychains">\u2014</span>') + '</td>' +
+          : '<span class="muted" title="N3D has no keychain for this design">\u2014</span>') + '</td>' +
         '<td><input class="input url-in" type="url" placeholder="https://" aria-label="Shop link" value="' + esc(d.shop_url || "") + '"></td>' +
         '<td><input type="checkbox" class="vis" aria-label="Visible on store"' + (d.visible !== false ? " checked" : "") + '></td>' +
-        '<td>' + squareCell(d) + '</td>' +
+        '<td class="sq">' + squareCell(d) + '</td>' +
         '<td><div class="cell-actions"><button class="btn small" data-save type="button">Save</button>' +
           '<button class="btn ghost small" data-push type="button"' + (status.square ? "" : " disabled title=\"SQUARE_ACCESS_TOKEN not set\"") + '>Push</button>' +
           '<span class="saved"></span></div></td></tr>';
@@ -134,7 +176,7 @@
     } else {
       note.textContent = "Pushing…";
       p = api("/square/push/" + encodeURIComponent(slug), { method:"POST" })
-        .then(function(r){ replaceDesign(r.data); tr.children[7].innerHTML = squareCell(r.data); note.textContent = "Pushed"; });
+        .then(function(r){ replaceDesign(r.data); tr.querySelector(".sq").innerHTML = squareCell(r.data); note.textContent = "Pushed"; });
     }
     p.catch(function(err){ note.style.color = "var(--bad)"; note.textContent = err.message; if (btn.hasAttribute("data-push")) loadDesigns(); })
      .finally(function(){ btn.disabled = false; setTimeout(function(){ if (note.textContent === "Saved" || note.textContent === "Pushed") note.textContent = ""; }, 2000); });
@@ -146,7 +188,7 @@
     setStatus(el, full ? "Pulling the full catalog from N3D…" : "Checking N3D for new and changed designs…");
     api("/sync", { method:"POST", body:{ full: full } })
       .then(function(r){
-        var msg = "Sync finished: " + r.added + " new, " + r.updated + " updated. Sprites and evolution families update in the background over the next minute.";
+        var msg = "Sync finished: " + r.added + " new, " + r.updated + " updated. Sprites and evolution families update in the background over the next minute; keychain pictures take longer (progress is on the Pricing tab).";
         if (r.noImage) msg += " " + r.noImage + " of " + r.seen + " designs came back from N3D with no photo (check the container log for a sample if that's unexpected).";
         setStatus(el, msg, r.noImage && r.noImage === r.seen ? "bad" : "ok");
         return api("/settings");
@@ -163,6 +205,12 @@
   function fillPricing(){
     PK.forEach(function(k){ $("p-" + k).value = settings.pricing[k]; });
     $("p-keychainsOn").checked = settings.pricing.keychainsOn !== false;
+  }
+  function fillKeychains(){
+    var k = status && status.keychains, left = k ? k.total - k.checked : 0;
+    if (!k || !k.total) { $("kc-status").textContent = ""; return; }
+    $("kc-status").textContent = "N3D has a keychain for " + k.withKeychain + " of the " + k.checked + " designs checked so far." +
+      (left ? " " + left + " left to check" + (k.running ? ", running now." : "; they're checked after the next sync.") : "") + (k.note ? " " + k.note : "");
   }
   function formPricing(){
     var p = {}; PK.forEach(function(k){ p[k] = Number($("p-" + k).value) || 0; });

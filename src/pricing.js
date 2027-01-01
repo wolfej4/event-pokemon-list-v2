@@ -39,14 +39,16 @@ function shinyCents(d, pricing) {
   return unitCents(d, pricing) + Math.round((Number(pricing.shinyUpcharge) || 0) * 100);
 }
 
-// Every design also comes as a keychain: its pixel sprite printed flat with a
-// hoop, regular colors only (no Shiny keychain). Priced by the same formula as
-// the balls, from the keychain's filament weight and print time in settings
-// (N3D doesn't list those for keychains), unless the design has its own
-// keychain price. A design's own price of 0 means that design has no keychain;
-// "Offer keychains" off in settings turns them off everywhere. null = no keychain.
+// Designs also come as keychains: the pixel sprite printed flat with a hoop,
+// regular colors only (no Shiny keychain). N3D says which designs have one
+// (src/keychains.js); until it has been asked about a design, assume it does.
+// A price set for a design's keychain always wins: above 0 offers it even if N3D
+// has no file for it, and 0 means that design has no keychain. Otherwise the
+// price comes from the same formula as the balls, using the keychain filament
+// weight and print time in settings (N3D doesn't list the weight). "Offer
+// keychains" off in settings turns them off everywhere. null = no keychain.
 function hasKeychain(d) {
-  return !!d;
+  return !!d && (d.keychain_price_cents > 0 || d.n3d_keychain !== null);
 }
 function keychainsOn(pricing) {
   return !!pricing && pricing.keychainsOn !== false;
