@@ -6,15 +6,15 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
 ## What it does
 
 **Storefront (`/`)**
-- Starts with a question instead of a list: what's in stock, a type, a region,
-  Poké Balls, Extras, Keychains or every design. Search (name, type, region,
+- Starts with a question instead of a list: what's in stock, keychains, a type, a
+  region, Poké Balls, Extras or every design. Search (name, type, region,
   Pokédex #) is always at the top. Only choices you have designs for appear.
 - On a tablet or computer the list and the picked design sit side by side. On a
   phone the list is one row per design, and a design opens over it; swipe or use
   the arrows for the next one, and the phone's Back button works. Every list and
   design has its own address, so a link to one can be shared.
-- Each design shows every version you offer (Regular, Shiny, Large, Keychain)
-  with its price and whether it's in stock, plus a "Buy online" button when it
+- Each design shows its price (and Large price, if offered) and whether it's in
+  stock, plus a "Buy online" button when it
   has a shop link (hidden in kiosk mode). Print time, weight, filament colors and
   the description are under "About this print". A design
   N3D hasn't sent a photo for yet shows "Photo coming soon" instead of a
@@ -27,6 +27,9 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   changes; until the cache catches up (right after a sync, or briefly for a
   brand-new design) it falls back to N3D's URL directly.
 - Browse-only: there's no cart, online ordering or payment.
+- Keychains are their own category and their own products: "Pikachu Keychain" has
+  its own page, price and stock, and isn't listed on the ball's page. Searching
+  and the in-stock list show both. Shiny isn't shown on the storefront.
 - Evolution families: the design view shows the whole family (e.g. Squirtle →
   Wartortle → Blastoise) with N3D's sprites. Only Pokémon you have a
   design for appear, and tapping one opens it. After each N3D sync the server
@@ -46,7 +49,7 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   A design can also offer a "Large" size at its own flat price you set (leave
   it blank for "not offered") — for a bigger print than N3D's own listing,
   which takes more filament/time than N3D's numbers cover so there's no
-  formula for it. It shows with the other versions in the storefront's design view and,
+  formula for it. It shows under the regular price in the storefront's design view and,
   independently of Shiny (a design can offer Shiny, Large, both, or neither —
   there's no combined "Large Shiny" listing), pushes to Square as its own
   "Large" item variation with `<SKU>-LARGE`.
@@ -56,9 +59,8 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   set under Keychains on the Pricing tab (N3D doesn't list them). "Offer
   keychains" turns them off everywhere. A design's own price in its Keychain
   column wins, and 0 there means that design has no keychain. Pushes to Square as a "Keychain" item
-  variation with `<SKU>-KEY`. On the storefront, the **Keychains** button
-  lists them with their keychain price, and the design view shows the keychain's
-  price and stock next to the other versions.
+  variation with `<SKU>-KEY`. On the storefront they're a separate
+  **Keychains** category.
 - **Pricing:** formula for any design without a custom price:
   `(base fee + grams × per-gram + hours × per-hour) × (1 + markup%)`, with a
   minimum and optional round-up. Live preview as you type.
@@ -110,7 +112,7 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
 - **Stockroom:** if `STOCKROOM_URL` and `INTEGRATION_KEY` are set, designs linked to
   an item in [Voxelwaves Stockroom](https://github.com/wolfej4/voxelwaves-stockroom)
   show **In stock** (or **Made to order** at 0) on their card, and the design view
-  shows the count for the Regular, Shiny and Keychain versions. See *Stockroom link* below.
+  shows the count (Regular on a ball's page, Keychain on a keychain's). See *Stockroom link* below.
 
 **Kiosk mode** for a booth tablet: open `/?kiosk=1` once on that device. Hides
 outside shop links, uses bigger buttons, says "Here today" instead of "In stock",

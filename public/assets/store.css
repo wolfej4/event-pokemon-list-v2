@@ -1,6 +1,6 @@
 /* Storefront: a start screen (in stock / type / region), then a list. Wide
    screens show the picked design beside the list; phones open it as a sheet. */
-:root{ --band:#1C7C45; --ok-soft:#D9F2E2; --ok-ink:#14713B; --gutter:clamp(14px, 2.2vw, 28px); }
+:root{ --ok-soft:#D9F2E2; --ok-ink:#14713B; --gutter:clamp(14px, 2.2vw, 28px); }
 :root[data-theme="dark"]{ --ok-soft:#173726; --ok-ink:#7FE0A6; }
 body{ min-height:100dvh; display:flex; flex-direction:column; padding-bottom:env(safe-area-inset-bottom); overflow-x:clip; }
 button{ cursor:pointer; }
@@ -49,13 +49,14 @@ body[data-view="list"] .theme-toggle{ color:inherit; border-color:currentColor; 
 /* ---------- start screen ---------- */
 .start{ width:100%; max-width:1240px; margin:0 auto; padding:8px var(--gutter) 40px; flex:1; }
 .start h2{ font-size:1.25rem; font-weight:800; margin:24px 0 10px; }
-.today{
-  width:100%; min-height:124px; border:0; border-radius:18px; padding:12px 24px; overflow:hidden; text-align:left;
-  background:var(--band); color:#fff; display:flex; align-items:center; gap:20px;
+.bands{ display:flex; gap:12px; }
+.band{
+  flex:1 1 0; min-width:0; min-height:124px; border:0; border-radius:18px; padding:12px 24px; overflow:hidden; text-align:left;
+  background:var(--c); color:var(--k); display:flex; align-items:center; gap:16px;
 }
-.today b{ display:block; font:800 1.7rem/1.1 var(--display); letter-spacing:-.015em; }
-.today .balls{ margin-left:auto; display:flex; gap:10px; flex:none; }
-.today img{ width:92px; height:92px; object-fit:contain; }
+.band b{ display:block; font:800 1.7rem/1.1 var(--display); letter-spacing:-.015em; margin-bottom:2px; }
+.band .balls{ margin-left:auto; display:flex; gap:6px; flex:none; }
+.band img{ width:84px; height:84px; object-fit:contain; }
 .types{ display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:10px; }
 .type{
   position:relative; overflow:hidden; height:108px; border:0; border-radius:14px; padding:12px 14px; text-align:left;
@@ -67,7 +68,7 @@ body[data-view="list"] .theme-toggle{ color:inherit; border-color:currentColor; 
 .pills{ display:flex; flex-wrap:wrap; gap:8px; }
 .pill{ min-height:48px; padding:0 18px; border-radius:24px; border:1.5px solid var(--line); background:var(--surface); font-weight:700; }
 .pill span{ color:var(--muted); font-weight:600; margin-left:4px; }
-.today:hover, .type:hover{ filter:brightness(1.05); }
+.band:hover, .type:hover{ filter:brightness(1.05); }
 .pill:hover{ border-color:var(--muted); }
 
 /* ---------- list ---------- */
@@ -124,7 +125,7 @@ body:not(.split) .item b:nth-last-child(2){ grid-row:1 / 3; align-self:center; }
 .versions{ list-style:none; margin:0; padding:0; border-top:1.5px solid var(--line); }
 .versions li{ display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:6px 14px; align-items:center; min-height:56px; padding:6px 0; border-bottom:1.5px solid var(--line); }
 .versions b{ font-size:1.08rem; }
-.versions small{ display:block; font-weight:400; font-size:.84rem; color:var(--muted); }
+.kc-about{ margin:0; color:var(--muted); }
 .versions .price{ font-size:1.3rem; min-width:3.2em; text-align:right; grid-column:3; }
 .versions .stock.in{ background:var(--ok-soft); border-radius:8px; padding:3px 9px; }
 .buy{ min-height:48px; font-size:1rem; }
@@ -181,12 +182,13 @@ body:not(.split) .item b:nth-last-child(2){ grid-row:1 / 3; align-self:center; }
   .type{ height:84px; padding:10px; }
   .type b{ font-size:1.02rem; }
   .type img{ width:58px; height:58px; right:-8px; bottom:-10px; }
-  .today{ min-height:92px; padding:12px 16px; gap:12px; }
-  .today b{ font-size:1.35rem; }
-  .today .balls{ gap:4px; }
-  .today img{ width:58px; height:58px; }
-  .today img:nth-child(n+3){ display:none; }
+  .bands{ gap:8px; }
+  .band{ min-height:92px; padding:12px 14px; align-items:flex-start; line-height:1.3; }
+  .band b{ font-size:1.3rem; }
+  .band .balls{ display:none; }
 }
+
+@media (min-width:760px) and (max-width:1000px){ .band img{ width:64px; height:64px; } .band .balls img:nth-child(3){ display:none; } }
 
 /* kiosk: bigger targets, no footer */
 body.kiosk .site-footer{ display:none; }

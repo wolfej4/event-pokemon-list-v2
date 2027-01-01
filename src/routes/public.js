@@ -2,7 +2,7 @@
 const express = require("express");
 const crypto = require("crypto");
 const db = require("../db");
-const { unitCents, shinyCents, keychainCents, fmt } = require("../pricing");
+const { unitCents, keychainCents, fmt } = require("../pricing");
 const { buildQuotePdf } = require("../pdf");
 const logo = require("../logo");
 const sprites = require("../sprites");
@@ -41,7 +41,6 @@ function stockFor(d, stock) {
 function toPublic(d, s, have, stock) {
   const cents = unitCents(d, s.pricing);
   const kc = keychainCents(d, s.pricing);
-  const shiny = shinyCents(d, s.pricing);
   return {
     slug: d.slug,
     title: d.title,
@@ -57,7 +56,6 @@ function toPublic(d, s, have, stock) {
     price_cents: cents,
     price: fmt(cents, s.currency),
     price_is_estimate: d.price_cents == null,
-    shiny_price: shiny != null ? fmt(shiny, s.currency) : null,
     large_price: d.large_price_cents != null ? fmt(d.large_price_cents, s.currency) : null,
     shop_url: d.shop_url || null,
     // the character's sprite printed flat with a ring; drawn from the sprite below
