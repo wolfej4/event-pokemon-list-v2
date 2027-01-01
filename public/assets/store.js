@@ -381,6 +381,16 @@
   }
 
   // ---------- controls ----------
+  // the owner's way in: five quick taps on the business name open /admin
+  // (a shortcut, not protection: /admin still asks for the password)
+  var taps = [];
+  function fifthTap(){
+    var now = Date.now();
+    taps = taps.filter(function(t){ return now - t < 3000; }).concat(now);
+    if (taps.length < 5) return false;
+    taps = [];
+    return true;
+  }
   document.addEventListener("click", function(e){
     var b = e.target.closest("[data-go],[data-open],[data-step],[data-close],#start-over,.brand");
     if (!b) { if (e.target === $("sheet")) leaveSheet(); return; }
@@ -388,7 +398,11 @@
     else if (b.dataset.go) go(b.dataset.go);
     else if (b.dataset.step) step(Number(b.dataset.step));
     else if ("close" in b.dataset) leaveSheet();
-    else { e.preventDefault(); go("#/"); }
+    else {
+      e.preventDefault();
+      if (b.classList.contains("brand") && fifthTap()) { location.href = "/admin"; return; }
+      go("#/");
+    }
   });
   $("sort").addEventListener("change", function(e){ sortBy = e.target.value; go(hashOf(view), true); $("list").scrollTop = 0; });
   $("search").addEventListener("input", function(e){

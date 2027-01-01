@@ -37,6 +37,9 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
 - Light/dark toggle in the header. Follows the device setting until someone
   picks one, then remembers it.
 
+- Shortcut to admin: tap the business name or logo on the start screen five times
+  quickly. Nothing on the page hints at it, and admin still asks for the password.
+
 **Admin (`/admin`)**
 - **Designs:** sync from N3D (incremental or full), set a custom price per
   design, add a "Buy online" link, hide/show designs, push single designs to Square.
