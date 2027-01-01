@@ -74,7 +74,9 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   **Keychains** category.
 - **Pricing:** formula for any design without a custom price:
   `(base fee + grams × per-gram + hours × per-hour) × (1 + markup%)`, with a
-  minimum and optional round-up. Live preview as you type.
+  minimum and optional round-up. Ease-off: above a price you set (default $25)
+  only part of the rest counts (default 50%), so very big prints don't get out
+  of hand; 0 turns it off. Live preview as you type.
 - **Orders:** the orders placed while the site had a cart, with fulfillment status (new/printing/ready/shipped/completed/cancelled), PDF,
   resend email, CSV export.
   A red count on the Orders tab (and in the browser tab title) shows orders

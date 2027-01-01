@@ -201,7 +201,7 @@
   $("full-sync").addEventListener("click", function(){ runSync(true); });
 
   // ---------- pricing ----------
-  var PK = ["baseFee","perGram","perHour","markupPct","minPrice","roundTo","shinyUpcharge","keychainGrams","keychainMinutes"];
+  var PK = ["baseFee","perGram","perHour","markupPct","easeAbove","easePct","minPrice","roundTo","shinyUpcharge","keychainGrams","keychainMinutes"];
   function fillPricing(){
     PK.forEach(function(k){ $("p-" + k).value = settings.pricing[k]; });
     $("p-keychainsOn").checked = settings.pricing.keychainsOn !== false;
@@ -231,7 +231,9 @@
   }
   function formula(d, p){ // mirrors src/pricing.js so the preview updates as you type
     var v = p.baseFee + (d.total_weight_grams || 0) * p.perGram + hours(d.print_time) * p.perHour;
-    v *= 1 + p.markupPct/100; v = Math.max(v, p.minPrice);
+    v *= 1 + p.markupPct/100;
+    if (p.easeAbove > 0 && v > p.easeAbove) v = p.easeAbove + (v - p.easeAbove) * Math.min(100, p.easePct)/100;
+    v = Math.max(v, p.minPrice);
     if (p.roundTo > 0) v = Math.ceil(v / p.roundTo - 1e-9) * p.roundTo;
     return Math.round(v * 100);
   }
@@ -240,8 +242,10 @@
     var sample = designs.filter(function(d){ return d.total_weight_grams; })
       .sort(function(a,b){ return a.total_weight_grams - b.total_weight_grams; });
     if (sample.length > 6) { var step = (sample.length - 1) / 5, pick = []; for (var i = 0; i < 6; i++) pick.push(sample[Math.round(i*step)]); sample = pick; }
+    var full = Object.assign({}, p, { easeAbove: 0 });
     $("pricing-preview").innerHTML = sample.length ? sample.map(function(d){
-      return '<div class="preview-row"><span>' + esc(d.title) + ' <span class="muted">(' + Math.round(d.total_weight_grams) + ' g, ' + esc(d.print_time || "?") + ')</span></span><strong>' + money(formula(d, p)) + '</strong></div>';
+      var eased = formula(d, p) !== formula(d, full);
+      return '<div class="preview-row"><span>' + esc(d.title) + ' <span class="muted">(' + Math.round(d.total_weight_grams) + ' g, ' + esc(d.print_time || "?") + ')' + (eased ? " eased from " + money(formula(d, full)) : "") + '</span></span><strong>' + money(formula(d, p)) + '</strong></div>';
     }).join("") : '<p class="muted">Sync designs from N3D to see a preview.</p>';
     $("pricing-preview").innerHTML += '<div class="preview-row"><span>Keychain <span class="muted">(' + p.keychainGrams + ' g, ' + p.keychainMinutes + ' min)</span></span><strong>' +
       (p.keychainsOn ? money(keychainFormula(p)) : "Off") + '</strong></div>';
