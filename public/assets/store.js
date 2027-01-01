@@ -266,7 +266,7 @@
   function photoOf(x){ return safeSrc((x.kc && x.d.keychain.image_url) || x.d.image_url); }
   function photoHtml(x, lazy){
     var src = photoOf(x);
-    return src ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(x.name) + '"') + (x.kc && x.d.keychain.image_url ? ' class="kc"' : '') + ' src="' + esc(src) + '">' : '<span class="no-photo">Photo coming soon</span>';
+    return src ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(x.name) + '"') + ' src="' + esc(src) + '">' : '<span class="no-photo">Photo coming soon</span>';
   }
   function drawList(){
     var sort = SORTS[sortBy] || SORTS.dex;
