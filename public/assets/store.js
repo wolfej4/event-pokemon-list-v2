@@ -42,6 +42,11 @@
   function typesOf(d){ return ((d.pokemon && d.pokemon.types) || []).map(function(t){ return String(t).toLowerCase(); }); }
   function regionOf(d){ return (d.pokemon && d.pokemon.region) || ""; }
   function money(s){ return esc(String(s || "").replace(/\.00$/, "")); } // "$16.00" reads faster as "$16"
+  function printTime(t){ // N3D sends "3:32:04", or "0:00:00" when it doesn't know
+    var m = /^(\d+):(\d\d)(?::\d\d)?$/.exec(t || "");
+    if (!m) return t || "";
+    return [Number(m[1]) ? Number(m[1]) + " h" : "", Number(m[2]) ? Number(m[2]) + " min" : ""].filter(Boolean).join(" ");
+  }
   function plural(n, word){ return n + " " + word + (n === 1 ? "" : "s"); }
   function colorStyle(hex){ // background plus whichever text color reads better on it
     var n = parseInt(hex.slice(1), 16);
@@ -90,9 +95,11 @@
   // A keychain is its own product, separate from the ball with the same design.
   // Lists hold keys: "pikachu-ball" for the ball, "k:pikachu-ball" for the keychain.
   function keyOf(slug, kc){ return (kc ? "k:" : "") + slug; }
+  // N3D's titles start with the Pokédex number ("0001 - Bulbasaur - Christmas"); the page shows that separately
+  function titleName(d){ var t = d.title || ""; return (d.pokemon && t.replace(/^\d{3,4}\s*-?\s+/, "")) || t; }
   function product(key){
     var kc = /^k:/.test(key || ""), d = key ? bySlug[key.replace(/^k:/, "")] : null;
-    return d && (!kc || d.keychain) ? { key:key, d:d, kc:kc, name: kc ? keychainName(d) : d.title, price: kc ? d.keychain.price : d.price } : null;
+    return d && (!kc || d.keychain) ? { key:key, d:d, kc:kc, name: titleName(d) + (kc ? " Keychain" : ""), price: kc ? d.keychain.price : d.price } : null;
   }
   function products(kc){ return designs.filter(function(d){ return !kc || d.keychain; }).map(function(d){ return product(keyOf(d.slug, kc)); }); }
 
@@ -177,7 +184,7 @@
   }
 
   // ---------- sort ----------
-  function byName(a, b){ return (a.title || "").localeCompare(b.title || "", undefined, { numeric:true, sensitivity:"base" }); }
+  function byName(a, b){ return titleName(a).localeCompare(titleName(b), undefined, { numeric:true, sensitivity:"base" }); }
   function dexOf(d){ var n = Number(d.pokemon && d.pokemon.pokedex_number); return n > 0 ? n : Infinity; }
   function timeOf(d){ var t = Date.parse(d.added_at || ""); return isNaN(t) ? null : t; }
   function byTime(dir){ // undated designs go last either way
@@ -255,10 +262,8 @@
     $("start").innerHTML = h + pill({ kind:"all", value:"" }, "Every design", designs.length) + '</div>';
   }
 
-  // "Bulbasaur Keychain": the keychain is the Pokémon, not the ball design
-  function keychainName(d){ return (d.pokemon && d.pokemon.name ? nameOf(d.slug) : d.title) + " Keychain"; }
   function photoHtml(d, lazy){
-    return d.image_url ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(d.title) + '"') + ' src="' + esc(safeSrc(d.image_url)) + '">' : '<span class="no-photo">Photo coming soon</span>';
+    return d.image_url ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(titleName(d)) + '"') + ' src="' + esc(safeSrc(d.image_url)) + '">' : '<span class="no-photo">Photo coming soon</span>';
   }
   function drawList(){
     var sort = SORTS[sortBy] || SORTS.dex;
@@ -311,7 +316,7 @@
     if (!kiosk && safeUrl(d.shop_url)) h += '<a class="btn primary buy" href="' + esc(d.shop_url) + '" target="_blank" rel="noopener">Buy online</a>';
     h += familyHtml(x);
     if (x.kc) return h + '<p class="kc-about">The pixel sprite printed flat in full color, with a hoop for your keys or bag. 4\u20135 cm across and 4 mm thick.</p></div>';
-    var facts = [d.print_time ? "Takes " + esc(d.print_time) + " to print" : "", d.total_weight_grams ? "weighs " + Math.round(d.total_weight_grams) + " g" : ""].filter(Boolean).join(" and ");
+    var facts = [printTime(d.print_time) ? "Takes " + esc(printTime(d.print_time)) + " to print" : "", d.total_weight_grams ? "weighs " + Math.round(d.total_weight_grams) + " g" : ""].filter(Boolean).join(" and ");
     var filaments = (d.filaments || []).map(function(f){
       return '<li><span class="swatch" style="background:' + safeColor(f.hex_color) + '"></span><span>' + esc(f.color) + (f.series ? ' <small>' + esc(f.series) + '</small>' : '') + '</span>' +
         '<span>' + (f.weight_grams ? Math.round(f.weight_grams) + " g" : "") + '</span></li>';
