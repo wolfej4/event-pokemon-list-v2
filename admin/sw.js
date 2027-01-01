@@ -5,7 +5,7 @@
 // pricing, sync status) should always come from the network, never a stale
 // cached copy of something behind a login.
 
-const CACHE_NAME = "n3d-admin-shell-v7";
+const CACHE_NAME = "n3d-admin-shell-v8";
 const APP_SHELL = [
   "/admin",
   "/admin/assets/admin.css",

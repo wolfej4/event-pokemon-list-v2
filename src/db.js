@@ -20,6 +20,8 @@ const DEFAULT_SETTINGS = {
     perGram: 0.08,        // $ per gram of filament
     perHour: 1.50,        // $ per hour of print time
     markupPct: 0,         // % added on top
+    easeAbove: 25.00,     // above this price only part of the rest counts, so huge prints don't run away (0 = off)
+    easePct: 50,          // how much of the part above easeAbove counts, in %
     minPrice: 5.00,       // floor per item
     roundTo: 1.00,        // round up to nearest $X (0 = no rounding)
     shinyUpcharge: 5.00,   // $ added on top for the Shiny variation pushed to Square

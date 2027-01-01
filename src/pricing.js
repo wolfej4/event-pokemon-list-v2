@@ -16,11 +16,20 @@ function parsePrintHours(t) {
   return h;
 }
 
+// Ease-off: a 16-hour print isn't 16 times the work, so above easeAbove only
+// easePct % of the rest counts. A bigger print never ends up cheaper than a smaller one.
+function easeOff(dollars, p) {
+  const above = Number(p.easeAbove) || 0;
+  const pct = p.easePct === undefined ? 100 : Math.min(100, Number(p.easePct) || 0);
+  return above > 0 && dollars > above ? above + (dollars - above) * pct / 100 : dollars;
+}
+
 function formulaCents(d, p) {
   const grams = Number(d.total_weight_grams) || 0;
   const hours = parsePrintHours(d.print_time);
   let dollars = (Number(p.baseFee) || 0) + grams * (Number(p.perGram) || 0) + hours * (Number(p.perHour) || 0);
   dollars *= 1 + (Number(p.markupPct) || 0) / 100;
+  dollars = easeOff(dollars, p);
   dollars = Math.max(dollars, Number(p.minPrice) || 0);
   const r = Number(p.roundTo) || 0;
   if (r > 0) dollars = Math.ceil(dollars / r - 1e-9) * r;
