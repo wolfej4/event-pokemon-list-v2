@@ -3,10 +3,11 @@
   var $ = function(id){ return document.getElementById(id); };
   var KIOSK_KEY = "n3dcat-kiosk";
 
-  var designs = [], bySlug = {}, settings = {}, filter = { cat:"all", q:"" }, sortBy = "az";
+  var designs = [], bySlug = {}, settings = {}, loaded = false;
+  var view = { kind:"start", value:"" }, sortBy = "dex";
+  var shown = [], currentSlug = null; // list order, for stepping through designs
+  var beforeSearch = "#/";            // where clearing the search box goes back to
   var lastFocus = null;
-  var shown = [], currentSlug = null; // grid order, for stepping through designs in the detail view
-  var detailFormat = "ball";            // "ball" or "keychain" in the open detail view
 
   // ---------- kiosk mode (?kiosk=1 to turn on for this device, ?kiosk=0 to turn off) ----------
   var params = new URLSearchParams(location.search);
@@ -18,21 +19,35 @@
   try { kiosk = localStorage.getItem(KIOSK_KEY) === "1"; } catch(e){}
   if (kiosk) document.body.classList.add("kiosk");
 
-  // muted versions of the mainline games' type colors, tuned to work on both themes
+  // the kiosk stands next to the shelf; everyone else may be at home
+  var WORDS = kiosk
+    ? { title:"Here today", some:"here today", count:"here now", line:"you can take home now" }
+    : { title:"In stock", some:"in stock", count:"in stock", line:"ready now, no wait for printing" };
+
   var TYPE_COLORS = {
-    normal:"#9AA1A1", fire:"#E68A3C", water:"#5B9BE0", electric:"#E6C846", grass:"#63BC63",
-    ice:"#79D0D0", fighting:"#C4534B", poison:"#9B57A6", ground:"#C9A25E",
-    flying:"#8FA8E6", psychic:"#E06E96", bug:"#9BBA3E", rock:"#B8A257", ghost:"#6E5896",
-    dragon:"#7460E0", dark:"#6E5C50", steel:"#8E9BAA", fairy:"#E390C9"
+    grass:"#5FB65B", fire:"#EC8A3A", water:"#4F93DE", electric:"#EDC92F", psychic:"#E4648F", normal:"#A3A8A3",
+    bug:"#9DBB36", poison:"#9A55A8", ground:"#CBA35A", flying:"#8AA5E8", rock:"#B5A055", ghost:"#6B5498",
+    ice:"#74CFCF", fighting:"#C24F46", fairy:"#E78FCA", dragon:"#6D5BE0", dark:"#64554B", steel:"#8A99A9"
   };
-  function typeColor(t){ return TYPE_COLORS[String(t || "").toLowerCase()] || "var(--accent)"; }
+  var REGIONS = ["Kanto", "Johto", "Hoenn", "Sinnoh", "Unova", "Kalos", "Alola", "Galar", "Paldea"];
+  var CATEGORIES = { standard:"Poké Balls", model:"Extras" };
+
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function safeUrl(u){ return /^https?:\/\//i.test(u || "") ? u : ""; }
   function safeSrc(u){ return /^(https?:\/\/|\/(?!\/))/i.test(u || "") ? u : ""; } // also our own /sprites/ paths
   function safeColor(c){ return /^#[0-9a-f]{3,8}$/i.test(c || "") ? c : "#888"; }
-
-  // the site used to have a cart; clear what older visits left behind
-  try { localStorage.removeItem("n3dcat-cart"); } catch(e){}
+  function cap(s){ s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function fold(s){ return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } // "Poké" finds "poke"
+  function typesOf(d){ return ((d.pokemon && d.pokemon.types) || []).map(function(t){ return String(t).toLowerCase(); }); }
+  function regionOf(d){ return (d.pokemon && d.pokemon.region) || ""; }
+  function money(s){ return esc(String(s || "").replace(/\.00$/, "")); } // "$16.00" reads faster as "$16"
+  function plural(n, word){ return n + " " + word + (n === 1 ? "" : "s"); }
+  function colorStyle(hex){ // background plus whichever text color reads better on it
+    var n = parseInt(hex.slice(1), 16);
+    var lum = [n >> 16, n >> 8 & 255, n & 255].map(function(v){ v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); });
+    var l = .2126 * lum[0] + .7152 * lum[1] + .0722 * lum[2];
+    return { c: hex, k: (l + .05) / .0597 > 1.05 / (l + .05) ? "#141A26" : "#FFFFFF" };
+  }
 
   // ---------- load ----------
   Promise.all([
@@ -42,19 +57,18 @@
     settings = res[0] || {};
     designs = (res[1] && res[1].data) || [];
     designs.forEach(function(d){ bySlug[d.slug] = d; });
-    // keychains off (or none priced): no Keychains chip
-    var kcChip = document.querySelector('.chip[data-cat="keychain"]');
-    if (kcChip) kcChip.hidden = !designs.some(function(d){ return d.keychain; });
-    var name = settings.businessName || "Design Catalog";
-    document.title = name;
-    $("brand").textContent = name;
+    $("brand").textContent = settings.businessName || "Design Catalog";
     applyLogo(settings.logo, settings.logoShowName);
-    $("hero-title").textContent = name;
-    $("hero-tagline").textContent = settings.tagline || "";
+    $("tagline").textContent = settings.tagline || "";
     $("site-footer").textContent = "Every design is 3D printed to order. Prices include tax.";
-    render();
-  }).catch(function(){
-    $("result-count").textContent = "The catalog didn't load. Check your connection and refresh the page.";
+    loaded = true;
+    $("notice").hidden = designs.length > 0;
+    $("notice").textContent = "No designs are listed yet.";
+    route();
+  }).catch(function(e){
+    console.error(e);
+    $("notice").hidden = false;
+    $("notice").textContent = "The catalog didn't load. Check your connection and refresh the page.";
   });
 
   function applyLogo(logo, showName){
@@ -71,25 +85,94 @@
     if (showName === false) { $("brand").classList.add("sr-only"); light.alt = dark.alt = ""; }
   }
 
-  // ---------- filters ----------
-  $("search").addEventListener("input", function(e){ filter.q = e.target.value.trim().toLowerCase(); render(); });
-  $("chips").addEventListener("click", function(e){
-    var b = e.target.closest(".chip"); if (!b) return;
-    [].forEach.call(this.querySelectorAll(".chip"), function(c){ c.classList.toggle("active", c === b); });
-    filter.cat = b.dataset.cat; render();
-  });
-  $("clear-filters").addEventListener("click", function(){ $("search").value = ""; filter.q = ""; render(); });
-  $("sort").addEventListener("change", function(e){ sortBy = e.target.value; render(); });
+  // ---------- stock (from Stockroom; d.stock is null for designs it doesn't track) ----------
+  function inStock(d, version){ return !!d.stock && d.stock[version] > 0; }
+  function anyInStock(d){ return inStock(d, "regular") || inStock(d, "shiny") || (!!d.keychain && inStock(d, "keychain")); }
+  function stockBadge(d){ // on a list item
+    if (!d.stock) return "";
+    var on = "";
+    if (keychainView()) {
+      if (!("keychain" in d.stock)) return "";
+      on = inStock(d, "keychain") ? WORDS.title : "";
+    } else if (inStock(d, "regular")) on = WORDS.title;
+    else if (inStock(d, "shiny")) on = "Shiny " + WORDS.some;
+    else if (d.keychain && inStock(d, "keychain")) on = "Keychain " + WORDS.some;
+    return on ? '<span class="stock in">' + on + '</span>' : '<span class="stock">Made to order</span>';
+  }
+  function stockTag(d, version){ // in the design view
+    if (!d.stock) return "";
+    if (version === "large") return '<span class="stock">Made to order</span>'; // Stockroom doesn't count this size
+    if (!(version in d.stock)) return "";
+    return d.stock[version] > 0 ? '<span class="stock in">' + d.stock[version] + " " + WORDS.count + '</span>' : '<span class="stock">Made to order</span>';
+  }
 
-  // "Keychains" isn't an N3D category: it lists every design that also comes as
-  // a keychain, and the cards switch to showing the keychain.
-  function keychainView(){ return filter.cat === "keychain"; }
+  // ---------- where we are, kept in the URL so the phone's Back button works ----------
+  // #/  #/stock  #/type/fire  #/region/Kanto  #/category/standard  #/keychains  #/all  #/search/eevee
+  // and any list followed by /design/<slug>
+  function decode(s){ try { return decodeURIComponent(s); } catch(e){ return s; } }
+  function parse(hash){
+    var m = /^#\/(.*?)(?:\/design\/([^/]+))?$/.exec(hash || ""), parts = m ? m[1].split("/") : [""];
+    var kind = parts[0], value = decode(parts.slice(1).join("/")), slug = m && m[2] ? decode(m[2]) : null;
+    var ok = { stock:1, keychains:1, all:1 }[kind] ||
+      (kind === "type" && TYPE_COLORS.hasOwnProperty(value)) ||
+      (kind === "region" && REGIONS.indexOf(value) > -1) ||
+      (kind === "category" && CATEGORIES.hasOwnProperty(value)) || (kind === "search" && value);
+    if (!ok) return { view:{ kind:"start", value:"" }, slug:null };
+    return { view:{ kind:kind, value:value }, slug: bySlug.hasOwnProperty(slug) ? slug : null };
+  }
+  function hashOf(v, slug){
+    if (v.kind === "start") return "#/";
+    return "#/" + v.kind + (v.value ? "/" + encodeURIComponent(v.value) : "") + (slug ? "/design/" + encodeURIComponent(slug) : "");
+  }
+  function go(hash, replace, state){
+    if (hash !== location.hash) history[replace ? "replaceState" : "pushState"](state || null, "", location.pathname + location.search + hash);
+    route();
+  }
+  window.addEventListener("popstate", route);
+
+  // room for the list and the design side by side? (not on a phone held sideways)
+  var wide = window.matchMedia("(min-width:760px) and (min-height:500px)");
+  function split(){ return wide.matches && view.kind !== "start"; }
+  wide.addEventListener("change", function(){ if (loaded) { closeSheet(); drawn = null; route(); } });
+
+  var drawn = null; // the list on screen, so opening a design doesn't redraw it
+  function route(){
+    if (!loaded || !designs.length) return;
+    var at = parse(location.hash), key = hashOf(at.view) + "|" + sortBy;
+    view = at.view;
+    if (key !== drawn) {
+      var moved = drawn !== null && drawn.split("|")[0] !== hashOf(view);
+      drawn = key;
+      draw();
+      if (moved || view.kind === "start") { window.scrollTo(0, 0); $("list").scrollTop = 0; }
+      if (moved && document.activeElement !== $("search")) $("title").focus({ preventScroll:true });
+    }
+    if (split()) {
+      closeSheet();
+      showBeside(at.slug || shown[0] || null);
+    } else if (at.slug) openSheet(at.slug);
+    else closeSheet();
+  }
+
+  function keychainView(){ return view.kind === "keychains"; }
   function matches(d){
-    if (keychainView() ? !d.keychain : (filter.cat !== "all" && d.category !== filter.cat)) return false;
-    if (!filter.q) return true;
-    var p = d.pokemon || {};
-    var hay = [d.title, d.slug, p.name, p.pokedex_number, (p.types || []).join(" "), d.keychain ? "keychain keychains" : ""].join(" ").toLowerCase();
-    return filter.q.split(/\s+/).every(function(w){ return hay.indexOf(w) !== -1; });
+    switch (view.kind) {
+      case "stock": return anyInStock(d);
+      case "keychains": return !!d.keychain;
+      case "type": return typesOf(d).indexOf(view.value) > -1;
+      case "region": return regionOf(d) === view.value;
+      case "category": return d.category === view.value;
+      case "search":
+        var p = d.pokemon || {};
+        var hay = fold([d.title, d.slug, p.name, p.pokedex_number ? "#" + p.pokedex_number : "", typesOf(d).join(" "), regionOf(d),
+          CATEGORIES[d.category], d.keychain ? "keychain keychains" : ""].join(" "));
+        return fold(view.value).split(/\s+/).every(function(w){ return hay.indexOf(w) > -1; });
+      default: return true;
+    }
+  }
+  function titleOf(v){
+    return { start:"Find your Pokémon", stock:WORDS.title, keychains:"Keychains", all:"Every design", search:"Search",
+      type:cap(v.value) + " type", region:v.value, category:CATEGORIES[v.value] }[v.kind];
   }
 
   // ---------- sort ----------
@@ -106,288 +189,294 @@
     };
   }
   var SORTS = {
-    az: byName,
-    za: function(a, b){ return byName(b, a); },
     // designs without a Pokémon go after the numbered ones
     dex: function(a, b){ var na = dexOf(a), nb = dexOf(b); return na === nb ? byName(a, b) : (na < nb ? -1 : 1); },
+    az: byName,
+    za: function(a, b){ return byName(b, a); },
     newest: byTime(-1),
     oldest: byTime(1)
   };
 
-  function spool(d){
-    var f = (d.filaments || []).filter(function(x){ return x.weight_grams > 0; });
-    if (!f.length) return '<div class="spool" aria-hidden="true"></div>';
-    var total = f.reduce(function(s,x){ return s + x.weight_grams; }, 0);
-    return '<div class="spool" aria-hidden="true">' + f.map(function(x){
-      return '<span style="flex:' + (x.weight_grams/total).toFixed(4) + ';background:' + safeColor(x.hex_color) + '"></span>';
-    }).join("") + '</div>';
+  // ---------- drawing ----------
+  function draw(){
+    var start = view.kind === "start", color = view.kind === "type" ? colorStyle(TYPE_COLORS[view.value]) : view.kind === "stock" ? { c:"#1C7C45", k:"#FFFFFF" } : null;
+    document.body.dataset.view = start ? "start" : "list";
+    document.body.classList.toggle("split", split());
+    $("head").style.cssText = color ? "--head:" + color.c + ";--head-ink:" + color.k : "";
+    $("title").textContent = titleOf(view);
+    document.title = (start ? "" : titleOf(view) + " - ") + (settings.businessName || "Design Catalog");
+    if (document.activeElement !== $("search") || view.kind !== "search") $("search").value = view.kind === "search" ? view.value : "";
+    $("start").hidden = !start; $("results").hidden = start;
+    if (start) { shown = []; drawStart(); } else drawList();
   }
 
-  function priceHtml(d){
-    return esc(d.price);
+  function spriteImg(d){ return '<img alt="" loading="lazy" src="' + esc(safeSrc(d.sprite)) + '">'; }
+  function pill(v, label, n){ return '<button type="button" class="pill" data-go="' + esc(hashOf(v)) + '">' + esc(label) + ' <span>' + n + '</span></button>'; }
+  function drawStart(){
+    var h = "", stocked = designs.filter(anyInStock), ranked = designs.slice().sort(SORTS.dex);
+    if (stocked.length) {
+      var pics = stocked.filter(function(d){ return d.sprite; }), every = Math.max(1, Math.floor(pics.length / 5));
+      pics = pics.filter(function(d, i){ return i % every === 0; }).slice(0, 5);
+      h += '<button type="button" class="today" data-go="#/stock"><span><b>' + WORDS.title + '</b>' + plural(stocked.length, "design") + " " + WORDS.line + '</span>' +
+        '<span class="balls">' + pics.map(spriteImg).join("") + '</span></button>';
+    }
+    var or = stocked.length ? "Or pick" : "Pick";
+    var used = {}; // a different Pokémon on every tile
+    var types = Object.keys(TYPE_COLORS).map(function(t){
+      var of = ranked.filter(function(d){ return typesOf(d).indexOf(t) > -1; });
+      if (!of.length) return "";
+      // a final evolution of that main type looks best on the tile; any sprite will do
+      var mains = of.filter(function(d){ return d.sprite && !used[d.slug] && typesOf(d)[0] === t; });
+      var pic = mains[2] || mains[0] || of.find(function(d){ return d.sprite && !used[d.slug]; });
+      if (pic) used[pic.slug] = true;
+      var c = colorStyle(TYPE_COLORS[t]);
+      return '<button type="button" class="type" data-go="#/type/' + t + '" style="--c:' + c.c + ';--k:' + c.k + '"><b>' + cap(t) + '</b><span>' + of.length + '</span>' + (pic ? spriteImg(pic) : "") + '</button>';
+    }).join("");
+    if (types) { h += '<h2>' + or + ' a type</h2><div class="types">' + types + '</div>'; or = "Or pick"; }
+    var regions = REGIONS.map(function(r){
+      var n = designs.filter(function(d){ return regionOf(d) === r; }).length;
+      return n ? pill({ kind:"region", value:r }, r, n) : "";
+    }).join("");
+    if (regions) { h += '<h2>' + or + ' a region</h2><div class="pills">' + regions + '</div>'; }
+    h += '<h2>More to browse</h2><div class="pills">';
+    Object.keys(CATEGORIES).forEach(function(c){
+      var n = designs.filter(function(d){ return d.category === c; }).length;
+      if (n) h += pill({ kind:"category", value:c }, CATEGORIES[c], n);
+    });
+    var kc = designs.filter(function(d){ return d.keychain; }).length; // keychains off: no button
+    if (kc) h += pill({ kind:"keychains", value:"" }, "Keychains", kc);
+    $("start").innerHTML = h + pill({ kind:"all", value:"" }, "Every design", designs.length) + '</div>';
   }
 
-  // ---------- keychains ----------
   // "Bulbasaur Keychain": the keychain is the Pokémon, not the ball design
   function keychainName(d){ return (d.pokemon && d.pokemon.name ? nameOf(d.slug) : d.title) + " Keychain"; }
-  function photoHtml(d, alt){
-    return d.image_url ? '<img' + (alt ? "" : ' loading="lazy"') + ' alt="' + esc(alt || "") + '" src="' + esc(safeSrc(d.image_url)) + '">' : '<div class="no-photo">Photo coming soon</div>';
+  function photoHtml(d, lazy){
+    return d.image_url ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(d.title) + '"') + ' src="' + esc(safeSrc(d.image_url)) + '">' : '<span class="no-photo">Photo coming soon</span>';
   }
-
-  // ---------- stock (from Stockroom; d.stock is null for designs it doesn't track) ----------
-  function stockBadge(d, keychain){
-    var st = d.stock; if (!st) return "";
-    if (keychain) {
-      if (!("keychain" in st)) return "";
-      return st.keychain > 0 ? '<span class="stock in">In stock</span>' : '<span class="stock">Made to order</span>';
-    }
-    if (st.regular > 0) return '<span class="stock in">In stock</span>';
-    if (st.shiny > 0) return '<span class="stock in">Shiny in stock</span>';
-    return '<span class="stock">Made to order</span>';
-  }
-  function stockLine(d, keychain){
-    var st = d.stock; if (!st) return "";
-    if (keychain) {
-      if (!("keychain" in st)) return "";
-      return '<p class="avail">' + (st.keychain > 0 ? '<b class="in">' + st.keychain + ' in stock</b>' : "Made to order") + '</p>';
-    }
-    var parts = [];
-    if ("regular" in st) parts.push(st.regular > 0 ? '<b class="in">' + st.regular + ' in stock</b>' : "Made to order");
-    if ("shiny" in st) parts.push("Shiny: " + (st.shiny > 0 ? '<b class="in">' + st.shiny + ' in stock</b>' : "made to order"));
-    return '<p class="avail">' + parts.join(" \u00b7 ") + '</p>';
-  }
-
-  function render(){
-    var list = designs.filter(matches).sort(SORTS[sortBy] || byName);
-    var kc = keychainView();
+  function drawList(){
+    var kc = keychainView(), list = designs.filter(matches).sort(SORTS[sortBy] || SORTS.dex);
     shown = list.map(function(d){ return d.slug; });
-    $("result-count").textContent = list.length + (kc ? (list.length === 1 ? " keychain" : " keychains") : (list.length === 1 ? " design" : " designs"));
-    $("empty").hidden = list.length > 0 || designs.length === 0;
-    if (!designs.length) $("result-count").textContent = "No designs are listed yet.";
+    $("count").textContent = plural(list.length, kc ? "keychain" : "design");
     $("grid").innerHTML = list.map(function(d){
-      var p = d.pokemon;
-      var meta = p ? ((p.pokedex_number ? "#" + p.pokedex_number + " " : "") + (p.types || []).join(" / ")) : (d.category || "");
-      if (kc) return '<article class="card" data-slug="' + esc(d.slug) + '" tabindex="0" role="button" aria-label="' + esc(keychainName(d)) + '">' +
-        '<div class="thumb">' + photoHtml(d) + '</div>' +
-        '<div class="card-body"><div class="card-title">' + esc(keychainName(d)) + '</div>' +
-        '<div class="card-meta">' + esc(meta) + '</div>' +
-        '<div class="card-foot"><span class="price">' + esc(d.keychain.price) + '</span>' + stockBadge(d, true) + '</div>' +
-        evoStrip(d) +
-        '</div></article>';
-      return '<article class="card" data-slug="' + esc(d.slug) + '" tabindex="0" role="button" aria-label="' + esc(d.title) + '">' +
-        '<div class="thumb">' + (d.image_url ? '<img loading="lazy" alt="" src="' + esc(safeSrc(d.image_url)) + '">' : '<div class="no-photo">Photo coming soon</div>') +
-        (d.is_extra ? '<span class="tag">Limited</span>' : '') + '</div>' + spool(d) +
-        '<div class="card-body"><div class="card-title">' + esc(d.title) + '</div>' +
-        '<div class="card-meta">' + esc(meta) + '</div>' +
-        '<div class="card-foot"><span class="price">' + priceHtml(d) +
-          (d.keychain ? '<small class="kc-price">Keychain ' + esc(d.keychain.price) + '</small>' : '') + '</span>' + stockBadge(d) + '</div>' +
-        evoStrip(d) +
-        '</div></article>';
-    }).join("");
+      return '<button type="button" class="item" data-open="' + esc(d.slug) + '"><span class="thumb">' + photoHtml(d, true) + (d.is_extra ? '<span class="limited">Limited</span>' : '') + '</span>' +
+        '<b>' + esc(kc ? keychainName(d) : d.title) + '</b>' +
+        '<span class="price">' + money(kc ? d.keychain.price : d.price) + '</span>' + stockBadge(d) + '</button>';
+    }).join("") || '<div class="empty">' + (view.kind === "search"
+      ? 'No designs match "' + esc(view.value) + '". Check the spelling, or start over and pick a type.'
+      : view.kind === "stock" ? "Nothing is in stock right now. Every design can be made to order." : "No designs here yet.") +
+      '<br><button type="button" class="pill" data-go="#/">Start over</button></div>';
   }
 
   // ---------- evolution family ----------
   // d.family is a forest of { slug, to: [...] } holding only the family members
   // this catalog has designs for (see familyFor in src/routes/public.js).
-  function spriteOf(slug){ var d = bySlug[slug]; return d ? safeSrc(d.sprite || d.image_url) : ""; }
   function nameOf(slug){
     var d = bySlug[slug], n = d ? ((d.pokemon && d.pokemon.name) || d.title) : "";
     return n.replace(/(^|[\s-])([a-z])/g, function(m, sep, c){ return sep + c.toUpperCase(); }); // N3D sends "squirtle"
   }
-  function familyPath(nodes, slug){ // root ... the node for slug
-    for (var i = 0; i < nodes.length; i++){
-      if (nodes[i].slug === slug) return [nodes[i]];
-      var sub = familyPath(nodes[i].to, slug);
-      if (sub) return [nodes[i]].concat(sub);
-    }
-    return null;
-  }
-  function familyCount(nodes){ return nodes.reduce(function(c, n){ return c + 1 + familyCount(n.to); }, 0); }
-
-  // Card strip: the line leading to this Pokémon, then onward while it doesn't
-  // branch (or the first two branches if it does), and "+N" for the rest.
-  var EVO_MAX = 4;
-  function evoStrip(d){
-    var path = d.family && familyPath(d.family, d.slug);
-    if (!path) return "";
-    var stages = path.map(function(n){ return [n]; }), tail = path[path.length - 1], count = path.length;
-    while (tail.to.length === 1 && count < EVO_MAX){ tail = tail.to[0]; stages.push([tail]); count++; }
-    if (tail.to.length > 1 && count < EVO_MAX){
-      var take = tail.to.slice(0, Math.min(2, EVO_MAX - count));
-      stages.push(take); count += take.length;
-    }
-    var more = familyCount(d.family) - count, names = [];
-    var html = stages.map(function(stage){
-      return stage.map(function(n){
-        names.push(nameOf(n.slug));
-        return '<img' + (n.slug === d.slug ? ' class="me"' : '') + ' loading="lazy" alt="" src="' + esc(spriteOf(n.slug)) + '">';
-      }).join("");
-    }).join('<span class="arr" aria-hidden="true">\u2192</span>');
-    return '<div class="evo" aria-label="Evolution family: ' + esc(names.join(", ")) + (more > 0 ? " and " + more + " more" : "") + '">' +
-      html + (more > 0 ? '<span class="more">+' + more + '</span>' : '') + '</div>';
-  }
-
-  // Design view: every stage as a column; tap another member to open it.
   function familyHtml(d){
     if (!d.family) return "";
-    var cols = [];
+    var stages = [];
     (function walk(nodes, depth){
-      nodes.forEach(function(n){ (cols[depth] = cols[depth] || []).push(n.slug); walk(n.to, depth + 1); });
+      nodes.forEach(function(n){ (stages[depth] = stages[depth] || []).push(n.slug); walk(n.to, depth + 1); });
     })(d.family, 0);
-    return '<div class="family"><h3>Evolution family</h3><div class="fam">' + cols.map(function(col){
-      return '<div class="stage" style="--cols:' + Math.min(col.length, 4) + ';--cols-narrow:' + Math.min(col.length, 3) + '">' + col.map(function(slug){
-        var inner = '<img alt="" src="' + esc(spriteOf(slug)) + '"><span>' + esc(nameOf(slug)) + '</span>';
+    return '<div><h3>Evolution family</h3><div class="fam">' + stages.map(function(stage){
+      return stage.map(function(slug){
+        var m = bySlug[slug], src = m ? safeSrc(m.sprite || m.image_url) : "";
+        var inner = (src ? '<img alt="" src="' + esc(src) + '">' : '') + '<span>' + esc(nameOf(slug)) + '</span>';
         return slug === d.slug ? '<span class="mon me" aria-current="true">' + inner + '</span>'
-          : '<button type="button" class="mon" data-goto="' + esc(slug) + '">' + inner + '</button>';
-      }).join("") + '</div>';
+          : '<button type="button" class="mon" data-open="' + esc(slug) + '">' + inner + '</button>';
+      }).join("");
     }).join('<span class="arr" aria-hidden="true">\u2192</span>') + '</div></div>';
   }
 
-  $("grid").addEventListener("click", function(e){
-    var card = e.target.closest(".card"); if (card) openDetail(card.dataset.slug);
-  });
-  $("grid").addEventListener("keydown", function(e){
-    if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("card")){ e.preventDefault(); openDetail(e.target.dataset.slug); }
-  });
-
-  // ---------- detail ----------
-  function openOverlay(el){ lastFocus = document.activeElement; el.hidden = false; document.body.style.overflow = "hidden"; }
-  function closeOverlay(el){ el.hidden = true; document.body.style.overflow = ""; if (lastFocus) lastFocus.focus(); }
-
-  // dir: +1 / -1 when stepping from the neighboring design (slides the new one in)
-  function formatToggle(d, kc){
-    if (!d.keychain) return "";
-    return '<div class="formats" role="group" aria-label="Choose a version">' +
-      '<button type="button" data-format="ball" aria-pressed="' + !kc + '"><span>Ball</span><b>' + esc(d.price) + '</b></button>' +
-      '<button type="button" data-format="keychain" aria-pressed="' + kc + '"><span>Keychain</span><b>' + esc(d.keychain.price) + '</b></button></div>';
-  }
-  // format: "ball" / "keychain" to switch versions in place; otherwise the
-  // Keychains filter opens keychains and everything else opens the ball
-  function openDetail(slug, dir, format){
-    var d = bySlug[slug]; if (!d) return;
-    var p = d.pokemon;
-    var i = shown.indexOf(slug), n = shown.length;
-    var reopen = format && slug === currentSlug && !$("detail").hidden;
-    currentSlug = slug;
-    detailFormat = d.keychain && (format ? format === "keychain" : (dir ? detailFormat === "keychain" : keychainView())) ? "keychain" : "ball";
-    var kc = detailFormat === "keychain";
-    // same photo for both versions; the filament strip is the ball's, so only there
-    var h = '<div class="media">' + photoHtml(d, d.title) + (kc ? "" : spool(d)) + '</div>';
-    h += '<div class="info"><div class="detail-top">' +
-      (i > -1 && n > 1 ? '<div class="detail-nav">' +
-        '<button type="button" class="btn ghost small" data-nav="-1" aria-label="Previous design"' + (i === 0 ? " disabled" : "") + '>\u2039</button>' +
-        '<span class="pos">' + (i + 1) + ' of ' + n + '</span>' +
-        '<button type="button" class="btn ghost small" data-nav="1" aria-label="Next design"' + (i === n - 1 ? " disabled" : "") + '>\u203a</button></div>' : '<span></span>') +
-      '<button type="button" class="btn ghost small" data-close>Close</button></div>' +
-      '<h2 id="detail-title">' + esc(kc ? keychainName(d) : d.title) + '</h2>';
-    if (p && p.types && p.types.length) h += '<div class="types">' + p.types.map(function(t){
-      return '<span style="--t-color:' + typeColor(t) + '">' + esc(t) + '</span>';
-    }).join("") + '</div>';
-    if (p && p.description) h += '<p class="flavor">' + esc(p.description) + '</p>';
-    h += formatToggle(d, kc);
-    if (kc) h += '<p class="kc-about">The pixel sprite printed flat in full color, with a hoop for your keys or bag.</p>' +
-      '<dl class="specs"><div><dt>Price</dt><dd>' + esc(d.keychain.price) + '</dd></div>' +
-      '<div><dt>Size</dt><dd>4\u20135 cm</dd></div>' +
-      '<div><dt>Thickness</dt><dd>4 mm</dd></div></dl>';
-    else h += '<dl class="specs"><div><dt>Price</dt><dd>' + priceHtml(d) + '</dd></div>' +
-      '<div><dt>Print time</dt><dd>' + esc(d.print_time || "\u2014") + '</dd></div>' +
-      '<div><dt>Weight</dt><dd>' + (d.total_weight_grams ? Math.round(d.total_weight_grams) + " g" : "\u2014") + '</dd></div></dl>';
-    h += stockLine(d, kc);
-    if (!kc && d.filaments && d.filaments.length){
-      h += '<ul class="filaments">' + d.filaments.map(function(f){
-        return '<li><span class="swatch" style="background:' + safeColor(f.hex_color) + '"></span>' + esc(f.color) +
-          (f.series ? ' <span style="color:var(--faint)">' + esc(f.series) + '</span>' : '') +
-          '<span class="g">' + (f.weight_grams ? Math.round(f.weight_grams) + " g" : "") + '</span></li>';
-      }).join("") + '</ul>';
-    }
+  // ---------- one design ----------
+  function detailHtml(d, titleId){
+    var p = d.pokemon || {}, types = typesOf(d).map(cap);
+    var sub = [p.pokedex_number ? "No. " + p.pokedex_number : "", types.length ? types.join(" and ") + " type" : ""].filter(Boolean).join(", ") || CATEGORIES[d.category] || "";
+    var versions = [["regular", "Regular", d.price]];
+    if (d.shiny_price) versions.push(["shiny", "Shiny", d.shiny_price]);
+    if (d.large_price) versions.push(["large", "Large", d.large_price]);
+    if (d.keychain) versions[keychainView() ? "unshift" : "push"](["keychain", "Keychain", d.keychain.price, "Flat with a hoop, 4\u20135 cm"]);
+    var h = '<div class="photo">' + photoHtml(d) + '</div><div class="info"><div><h2 id="' + titleId + '">' + esc(d.title) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div>';
+    h += '<ul class="versions">' + versions.map(function(v){
+      return '<li><b>' + v[1] + (v[3] ? '<small>' + v[3] + '</small>' : '') + '</b>' + stockTag(d, v[0]) + '<span class="price">' + money(v[2]) + '</span></li>';
+    }).join("") + '</ul>';
+    if (!kiosk && safeUrl(d.shop_url)) h += '<a class="btn primary buy" href="' + esc(d.shop_url) + '" target="_blank" rel="noopener">Buy online</a>';
     h += familyHtml(d);
-    if (d.shop_url && !kiosk && safeUrl(d.shop_url)) h += '<div class="actions"><a class="btn primary" href="' + esc(safeUrl(d.shop_url)) + '" target="_blank" rel="noopener">Buy online</a></div>';
-    h += '</div>';
-    var body = $("detail-body");
-    body.innerHTML = h;
-    if (reopen) { // switched Ball/Keychain: keep the place and focus
-      var t = body.querySelector('[data-format="' + detailFormat + '"]'); if (t) t.focus();
-      return;
+    var made = [d.print_time ? "Takes " + esc(d.print_time) + " to print" : "", d.total_weight_grams ? "weighs " + Math.round(d.total_weight_grams) + " g" : ""].filter(Boolean).join(" and ");
+    var filaments = (d.filaments || []).map(function(f){
+      return '<li><span class="swatch" style="background:' + safeColor(f.hex_color) + '"></span><span>' + esc(f.color) + (f.series ? ' <small>' + esc(f.series) + '</small>' : '') + '</span>' +
+        '<span>' + (f.weight_grams ? Math.round(f.weight_grams) + " g" : "") + '</span></li>';
+    }).join("");
+    if (p.description || made || filaments) h += '<details class="about"><summary>About this print</summary>' +
+      (p.description ? '<p>' + esc(p.description) + '</p>' : '') + (made ? '<p>' + cap(made) + '.</p>' : '') +
+      (filaments ? '<ul class="filaments">' + filaments + '</ul>' : '') + '</details>';
+    return h + '</div>';
+  }
+
+  function showBeside(slug){
+    var changed = slug !== currentSlug || !$("side").innerHTML;
+    currentSlug = slug;
+    [].forEach.call($("grid").querySelectorAll(".item"), function(b){
+      if (b.dataset.open === slug) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    });
+    if (!slug) { $("side").innerHTML = ""; return; }
+    if (changed) { $("side").innerHTML = detailHtml(bySlug[slug], "side-title"); $("side").scrollTop = 0; }
+  }
+
+  function sheetBar(){
+    var i = shown.indexOf(currentSlug), n = shown.length;
+    return (i > -1 && n > 1 ? '<button type="button" class="step" data-step="-1" aria-label="Previous design"' + (i === 0 ? " disabled" : "") + '>\u2039</button>' +
+      '<span class="pos">' + (i + 1) + ' of ' + n + '</span>' +
+      '<button type="button" class="step" data-step="1" aria-label="Next design"' + (i === n - 1 ? " disabled" : "") + '>\u203a</button>' : '') +
+      '<button type="button" class="close" data-close>Close</button>';
+  }
+  function openSheet(slug){
+    var was = $("sheet").hidden ? null : currentSlug, body = $("sheet-body"), bar = $("sheet-bar");
+    if (was === slug) return;
+    var dir = was ? (shown.indexOf(slug) < shown.indexOf(was) ? -1 : 1) : 0;
+    var step = document.activeElement && document.activeElement.dataset.step;
+    currentSlug = slug;
+    body.innerHTML = detailHtml(bySlug[slug], "sheet-title");
+    bar.innerHTML = sheetBar();
+    body.classList.remove("from-left", "from-right");
+    if (dir) { void body.offsetWidth; body.classList.add(dir > 0 ? "from-right" : "from-left"); } // restart the slide
+    else {
+      lastFocus = document.activeElement;
+      $("sheet").hidden = false;
+      document.body.style.overflow = "hidden";
+      [$("head"), $("results"), $("site-footer")].forEach(function(el){ el.inert = true; });
     }
     body.scrollTop = 0;
-    if (dir) {
-      body.classList.remove("from-left", "from-right");
-      void body.offsetWidth; // restart the slide animation
-      body.classList.add(dir > 0 ? "from-right" : "from-left");
-      var keep = body.querySelector('[data-nav="' + dir + '"]:not([disabled])');
-      (keep || body.querySelector("[data-close]")).focus();
-    } else {
-      openOverlay($("detail"));
-      body.querySelector("[data-close]").focus();
-    }
+    ((step && bar.querySelector('[data-step="' + step + '"]:not([disabled])')) || bar.querySelector("[data-close]")).focus({ preventScroll:true });
     // warm up the neighbors' photos so swiping feels instant
-    [shown[i - 1], shown[i + 1]].forEach(function(s){ if (s && bySlug[s].image_url) new Image().src = safeSrc(bySlug[s].image_url); });
+    var i = shown.indexOf(slug);
+    if (i > -1) [shown[i - 1], shown[i + 1]].forEach(function(s){ if (s && bySlug[s].image_url) new Image().src = safeSrc(bySlug[s].image_url); });
+  }
+  function closeSheet(){
+    if ($("sheet").hidden) return;
+    $("sheet").hidden = true;
+    document.body.style.overflow = "";
+    [$("head"), $("results"), $("site-footer")].forEach(function(el){ el.inert = false; });
+    currentSlug = null;
+    if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll:true });
+  }
+
+  // On a phone, opening a design is a step Back can undo. Moving between
+  // designs isn't, so Back never has to walk through each one.
+  function openDesign(slug){
+    var sheetOpen = !$("sheet").hidden;
+    go(hashOf(view, slug), split() || sheetOpen, split() ? null : sheetOpen ? history.state : { sheet:true });
+  }
+  function leaveSheet(){
+    if (history.state && history.state.sheet) history.back();
+    else go(hashOf(view), true);
   }
   function step(dir){
-    var i = shown.indexOf(currentSlug), next = shown[i + dir];
-    if (i > -1 && next) openDetail(next, dir);
+    var next = shown[shown.indexOf(currentSlug) + dir];
+    if (shown.indexOf(currentSlug) < 0 || !next) return;
+    openDesign(next);
+    if (split()) { var b = $("grid").querySelector('[aria-current="true"]'); if (b) b.scrollIntoView({ block:"nearest" }); }
   }
-  $("detail").addEventListener("click", function(e){
-    if (e.target === this || e.target.closest("[data-close]")) return closeOverlay(this);
-    var fmt = e.target.closest("[data-format]");
-    if (fmt) return openDetail(currentSlug, 0, fmt.dataset.format);
-    var go = e.target.closest("[data-goto]");
-    if (go) return openDetail(go.dataset.goto, 1);
-    var nav = e.target.closest("[data-nav]");
-    if (nav) step(Number(nav.dataset.nav));
+
+  // ---------- controls ----------
+  // the owner's way in: five quick taps on the business name open /admin
+  // (a shortcut, not protection: /admin still asks for the password)
+  var taps = [];
+  function fifthTap(){
+    var now = Date.now();
+    taps = taps.filter(function(t){ return now - t < 3000; }).concat(now);
+    if (taps.length < 5) return false;
+    taps = [];
+    return true;
+  }
+  document.addEventListener("click", function(e){
+    var b = e.target.closest("[data-go],[data-open],[data-step],[data-close],#start-over,.brand");
+    if (!b) { if (e.target === $("sheet")) leaveSheet(); return; }
+    if (b.dataset.open) openDesign(b.dataset.open);
+    else if (b.dataset.go) go(b.dataset.go);
+    else if (b.dataset.step) step(Number(b.dataset.step));
+    else if ("close" in b.dataset) leaveSheet();
+    else {
+      e.preventDefault();
+      if (b.classList.contains("brand") && fifthTap()) { location.href = "/admin"; return; }
+      go("#/");
+    }
   });
+  $("sort").addEventListener("change", function(e){ sortBy = e.target.value; go(hashOf(view), true); $("list").scrollTop = 0; });
+  $("search").addEventListener("input", function(e){
+    var q = e.target.value.trim(), searching = view.kind === "search";
+    if (q) {
+      if (!searching) beforeSearch = hashOf(view);
+      go(hashOf({ kind:"search", value:q }), searching);
+    } else if (searching) go(beforeSearch, true);
+  });
+  $("search").addEventListener("keydown", function(e){ if (e.key === "Enter") e.target.blur(); }); // puts the phone keyboard away
   document.addEventListener("keydown", function(e){
-    if ($("detail").hidden) return;
-    if (e.key === "Escape") closeOverlay($("detail"));
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Escape" && !$("sheet").hidden) leaveSheet();
+    else if (!split() && $("sheet").hidden) return;
     else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
   });
   // swipe left for the next design, right for the previous one
   var touch = null;
-  $("detail-body").addEventListener("touchstart", function(e){
+  $("sheet-body").addEventListener("touchstart", function(e){
     touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
   }, { passive: true });
-  $("detail-body").addEventListener("touchend", function(e){
+  $("sheet-body").addEventListener("touchend", function(e){
     if (!touch) return;
     var t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y, quick = Date.now() - touch.t < 800;
     touch = null;
     if (quick && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
   }, { passive: true });
 
+  if (!kiosk) return;
+
   // ---------- kiosk: keep the stock badges current through a long event day ----------
-  if (kiosk){
-    setInterval(function(){
-      if (document.hidden || !designs.length) return;
-      fetch("/api/public/stock", { cache: "no-store" }).then(function(r){ return r.json(); }).then(function(j){
-        var stock = j && j.stock, changed = false;
-        designs.forEach(function(d){
-          var next = stock ? (stock[d.slug] || null) : null;
-          if (JSON.stringify(next) !== JSON.stringify(d.stock)) { d.stock = next; changed = true; }
-        });
-        if (changed) {
-          render();
-          var open = !$("detail").hidden && $("detail-body").querySelector(".avail");
-          if (open && bySlug[currentSlug]) open.outerHTML = stockLine(bySlug[currentSlug], detailFormat === "keychain") || '<p class="avail" hidden></p>';
-        }
-      }).catch(function(){});
-    }, 60 * 1000);
-  }
+  setInterval(function(){
+    if (document.hidden || !designs.length) return;
+    fetch("/api/public/stock", { cache: "no-store" }).then(function(r){ return r.json(); }).then(function(j){
+      var stock = j && j.stock, changed = false;
+      designs.forEach(function(d){
+        var next = stock ? (stock[d.slug] || null) : null;
+        if (JSON.stringify(next) !== JSON.stringify(d.stock)) { d.stock = next; changed = true; }
+      });
+      if (!changed) return;
+      // redraw in place: same scroll, same picked design, "About this print" left as it was
+      var focus = document.activeElement, open = focus && focus.dataset.open, goTo = focus && focus.dataset.go;
+      var top = $("list").scrollTop;
+      draw();
+      $("list").scrollTop = top;
+      var box = $("sheet").hidden ? $("side") : $("sheet-body");
+      if (currentSlug && view.kind !== "start") {
+        var y = box.scrollTop, about = box.querySelector(".about"), wasOpen = about && about.open;
+        box.innerHTML = detailHtml(bySlug[currentSlug], box === $("side") ? "side-title" : "sheet-title");
+        if (wasOpen) box.querySelector(".about").open = true;
+        box.scrollTop = y;
+        if (box === $("side")) showBeside(currentSlug); else $("sheet-bar").innerHTML = sheetBar();
+      }
+      if (focus && !focus.isConnected) {
+        var again = [].find.call(document.querySelectorAll("[data-open],[data-go]"), function(b){ return (open && b.dataset.open === open) || (goTo && b.dataset.go === goTo); });
+        if (again) again.focus({ preventScroll:true });
+      }
+    }).catch(function(){});
+  }, 60 * 1000);
 
   // ---------- kiosk idle reset ----------
-  if (kiosk){
-    var idleTimer;
-    var reset = function(){
-      $("detail").hidden = true; document.body.style.overflow = "";
-      $("search").value = ""; filter = { cat:"all", q:"" };
-      $("sort").value = sortBy = "az";
-      [].forEach.call(document.querySelectorAll(".chip"), function(c){ c.classList.toggle("active", c.dataset.cat === "all"); });
-      render(); window.scrollTo(0, 0);
-    };
-    var bump = function(){
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(reset, (settings.kioskIdleSeconds || 90) * 1000);
-    };
-    ["pointerdown","keydown","scroll","touchstart"].forEach(function(ev){ document.addEventListener(ev, bump, { passive:true }); });
-    bump();
+  var idleTimer;
+  function reset(){
+    $("search").blur(); $("search").value = "";
+    $("sort").value = sortBy = "dex";
+    go("#/", true);
+    window.scrollTo(0, 0);
   }
+  function bump(){
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(reset, (settings.kioskIdleSeconds || 90) * 1000);
+  }
+  // capture: the list and the design scroll inside their own panes
+  ["pointerdown","keydown","scroll","touchstart"].forEach(function(ev){ document.addEventListener(ev, bump, { passive:true, capture:true }); });
+  bump();
 })();
