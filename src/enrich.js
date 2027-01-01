@@ -6,6 +6,7 @@ const db = require("./db");
 const sprites = require("./sprites");
 const photos = require("./photos");
 const evolutions = require("./evolutions");
+const keychains = require("./keychains");
 
 const state = { running: false, startedAt: null, finishedAt: null, sprites: null, photos: null, families: null, error: null };
 
@@ -24,6 +25,7 @@ async function run() {
   } finally {
     state.running = false;
     state.finishedAt = new Date().toISOString();
+    keychains.run(); // one request per design, so it takes a while; keeps its own state
   }
   return state;
 }

@@ -8,6 +8,7 @@ const logo = require("../logo");
 const sprites = require("../sprites");
 const photos = require("../photos");
 const evolutions = require("../evolutions");
+const keychains = require("../keychains");
 const stockroom = require("../stockroomClient");
 const { regionOf } = require("../squareCatalog");
 
@@ -58,8 +59,13 @@ function toPublic(d, s, have, stock) {
     price_is_estimate: d.price_cents == null,
     large_price: d.large_price_cents != null ? fmt(d.large_price_cents, s.currency) : null,
     shop_url: d.shop_url || null,
-    // the character's sprite printed flat with a ring; drawn from the sprite below
-    keychain: kc != null ? { price_cents: kc, price: fmt(kc, s.currency) } : null,
+    // the character's sprite printed flat with a ring. image_url is null until N3D's
+    // picture is known (the storefront shows the design's photo meanwhile)
+    keychain: kc != null ? {
+      price_cents: kc, price: fmt(kc, s.currency), image_url: keychains.imageFor(d),
+      print_minutes: (d.n3d_keychain && d.n3d_keychain.print_time_minutes) || null,
+      colors: (d.n3d_keychain && d.n3d_keychain.palette) || []
+    } : null,
     stock: stockFor(d, stock),
     // our cached copy, or N3D's public sprite link until the cache catches up
     sprite: sprites.urlFor(d) || d.sprite_url || null,

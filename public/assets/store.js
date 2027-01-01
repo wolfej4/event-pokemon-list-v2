@@ -262,8 +262,11 @@
     $("start").innerHTML = h + pill({ kind:"all", value:"" }, "Every design", designs.length) + '</div>';
   }
 
-  function photoHtml(d, lazy){
-    return d.image_url ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(titleName(d)) + '"') + ' src="' + esc(safeSrc(d.image_url)) + '">' : '<span class="no-photo">Photo coming soon</span>';
+  // N3D's picture of the keychain, or the design's photo until there is one
+  function photoOf(x){ return safeSrc((x.kc && x.d.keychain.image_url) || x.d.image_url); }
+  function photoHtml(x, lazy){
+    var src = photoOf(x);
+    return src ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(x.name) + '"') + (x.kc && x.d.keychain.image_url ? ' class="kc"' : '') + ' src="' + esc(src) + '">' : '<span class="no-photo">Photo coming soon</span>';
   }
   function drawList(){
     var sort = SORTS[sortBy] || SORTS.dex;
@@ -271,7 +274,7 @@
     shown = list.map(function(x){ return x.key; });
     $("count").textContent = plural(list.length, { keychains:"keychain", stock:"item", search:"result" }[view.kind] || "design");
     $("grid").innerHTML = list.map(function(x){
-      return '<button type="button" class="item" data-open="' + esc(x.key) + '"><span class="thumb">' + photoHtml(x.d, true) + (x.d.is_extra && !x.kc ? '<span class="limited">Limited</span>' : '') + '</span>' +
+      return '<button type="button" class="item" data-open="' + esc(x.key) + '"><span class="thumb">' + photoHtml(x, true) + (x.d.is_extra && !x.kc ? '<span class="limited">Limited</span>' : '') + '</span>' +
         '<b>' + esc(x.name) + '</b><span class="price">' + money(x.price) + '</span>' + stockBadge(x) + '</button>';
     }).join("") || '<div class="empty">' + (view.kind === "search"
       ? 'No designs match "' + esc(view.value) + '". Check the spelling, or start over and pick a type.'
@@ -310,12 +313,21 @@
     var x = product(key), d = x.d, p = d.pokemon || {}, types = typesOf(d).map(cap);
     var sub = [p.pokedex_number ? "No. " + p.pokedex_number : "", types.length ? types.join(" and ") + " type" : ""].filter(Boolean).join(", ") || CATEGORIES[d.category] || "";
     var large = !x.kc && d.large_price, made = countOf(x) === null ? "" : '<span class="stock">Made to order</span>'; // Stockroom doesn't count Large
-    var h = '<div class="photo">' + photoHtml(d) + '</div><div class="info"><div><h2 id="' + titleId + '">' + esc(x.name) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div>';
+    var h = '<div class="photo">' + photoHtml(x) + '</div><div class="info"><div><h2 id="' + titleId + '">' + esc(x.name) + '</h2>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div>';
     h += '<ul class="versions"><li><b>' + (large ? "Regular" : "Price") + '</b>' + stockBadge(x, true) + '<span class="price">' + money(x.price) + '</span></li>' +
       (large ? '<li><b>Large</b>' + made + '<span class="price">' + money(d.large_price) + '</span></li>' : '') + '</ul>';
     if (!kiosk && safeUrl(d.shop_url)) h += '<a class="btn primary buy" href="' + esc(d.shop_url) + '" target="_blank" rel="noopener">Buy online</a>';
     h += familyHtml(x);
-    if (x.kc) return h + '<p class="kc-about">The pixel sprite printed flat in full color, with a hoop for your keys or bag. 4\u20135 cm across and 4 mm thick.</p></div>';
+    if (x.kc) {
+      var mins = d.keychain.print_minutes, colors = (d.keychain.colors || []).map(function(c){
+        return '<li><span class="swatch" style="background:' + safeColor(c.hex_color) + '"></span><span>' + esc(c.color) + '</span></li>';
+      }).join("");
+      h += '<p class="kc-about">The pixel sprite printed flat in full color, with a hoop for your keys or bag. 4\u20135 cm across and 4 mm thick.</p>';
+      if (mins || colors) h += '<details class="about"><summary>About this print</summary>' +
+        (mins ? '<p>Takes ' + printTime(Math.floor(mins / 60) + ":" + ("0" + Math.round(mins % 60)).slice(-2)) + ' to print.</p>' : '') +
+        (colors ? '<ul class="filaments">' + colors + '</ul>' : '') + '</details>';
+      return h + '</div>';
+    }
     var facts = [printTime(d.print_time) ? "Takes " + esc(printTime(d.print_time)) + " to print" : "", d.total_weight_grams ? "weighs " + Math.round(d.total_weight_grams) + " g" : ""].filter(Boolean).join(" and ");
     var filaments = (d.filaments || []).map(function(f){
       return '<li><span class="swatch" style="background:' + safeColor(f.hex_color) + '"></span><span>' + esc(f.color) + (f.series ? ' <small>' + esc(f.series) + '</small>' : '') + '</span>' +
@@ -364,7 +376,7 @@
     ((step && bar.querySelector('[data-step="' + step + '"]:not([disabled])')) || bar.querySelector("[data-close]")).focus({ preventScroll:true });
     // warm up the neighbors' photos so swiping feels instant
     var i = shown.indexOf(key);
-    if (i > -1) [shown[i - 1], shown[i + 1]].forEach(function(s){ var x = product(s); if (x && x.d.image_url) new Image().src = safeSrc(x.d.image_url); });
+    if (i > -1) [shown[i - 1], shown[i + 1]].forEach(function(s){ var x = product(s); if (x && photoOf(x)) new Image().src = photoOf(x); });
   }
   function closeSheet(){
     if ($("sheet").hidden) return;

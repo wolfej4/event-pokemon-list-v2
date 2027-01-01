@@ -46,6 +46,7 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
 **Admin (`/admin`)**
 - **Designs:** sync from N3D (incremental or full), set a custom price per
   design, add a "Buy online" link, hide/show designs, push single designs to Square.
+  Click a column title to sort by it, and again to reverse the order.
   A design can also offer a "Large" size at its own flat price you set (leave
   it blank for "not offered") — for a bigger print than N3D's own listing,
   which takes more filament/time than N3D's numbers cover so there's no
@@ -53,12 +54,22 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
   independently of Shiny (a design can offer Shiny, Large, both, or neither —
   there's no combined "Large Shiny" listing), pushes to Square as its own
   "Large" item variation with `<SKU>-LARGE`.
-- **Keychains:** every design also comes as a keychain: its pixel sprite
-  printed flat with a hoop, regular colors only (no Shiny keychain). Priced by
-  the same formula as the balls, from the keychain filament (g) and print time
-  set under Keychains on the Pricing tab (N3D doesn't list them). "Offer
-  keychains" turns them off everywhere. A design's own price in its Keychain
-  column wins, and 0 there means that design has no keychain. Pushes to Square as a "Keychain" item
+- **Keychains:** the design's pixel sprite printed flat with a hoop, regular
+  colors only (no Shiny keychain). N3D says which designs have one; the others
+  aren't offered (and lose their Square "Keychain" variation on the next push).
+  Pictures, colors and print time come from N3D after each sync. N3D only gives
+  them one design at a time, so the first run works through the catalog in the
+  background, paced by your key's rate limit, and carries on after a restart.
+  The Pricing tab shows how far it is. Each design is asked about again when it
+  changes, or after 30 days. A Hobbyist key only gets 100 requests per 30 days,
+  so this uses at most 60 of them and continues the next month. Until a design
+  has been checked, its keychain is offered with the ball's photo. Pictures are
+  cached in `/app/data/keychains`.
+  Priced by the same formula as the balls, from the keychain filament (g) and
+  print time set under Keychains on the Pricing tab (N3D doesn't list the
+  weight). "Offer keychains" turns them off everywhere. A design's own price in
+  its Keychain column wins, even if N3D has no keychain for it, and 0 there
+  means that design has none. Pushes to Square as a "Keychain" item
   variation with `<SKU>-KEY`. On the storefront they're a separate
   **Keychains** category.
 - **Pricing:** formula for any design without a custom price:

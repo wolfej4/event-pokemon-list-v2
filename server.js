@@ -63,6 +63,16 @@ app.get("/photos/:file", (req, res) => {
   });
 });
 
+// cached N3D keychain pictures, same idea
+app.get("/keychains/:file", (req, res) => {
+  const m = /^([a-z0-9_-]{1,120})\.webp$/i.exec(req.params.file);
+  const keychains = require("./src/keychains");
+  if (!m) return res.status(404).end();
+  res.sendFile(keychains.fileFor(m[1]), { headers: { "Cache-Control": "public, max-age=31536000, immutable" } }, (err) => {
+    if (err && !res.headersSent) res.status(404).end();
+  });
+});
+
 app.get("/healthz", (req, res) => res.json({ ok: true }));
 app.use("/api/public", require("./src/routes/public"));
 app.use("/api/admin", require("./src/routes/admin"));
