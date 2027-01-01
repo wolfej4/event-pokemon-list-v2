@@ -262,11 +262,11 @@
     $("start").innerHTML = h + pill({ kind:"all", value:"" }, "Every design", designs.length) + '</div>';
   }
 
-  // N3D's picture of the keychain, or the design's photo until there is one
-  function photoOf(x){ return safeSrc((x.kc && x.d.keychain.image_url) || x.d.image_url); }
+  // a keychain is the sprite, so that's its picture (big on its page, small in lists)
+  function photoOf(x, small){ return safeSrc((x.kc && ((small && x.d.sprite) || x.d.keychain.image_url)) || x.d.image_url); }
   function photoHtml(x, lazy){
-    var src = photoOf(x);
-    return src ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(x.name) + '"') + ' src="' + esc(src) + '">' : '<span class="no-photo">Photo coming soon</span>';
+    var src = photoOf(x, lazy), art = x.kc && x.d.keychain.image_url;
+    return src ? '<img' + (lazy ? ' loading="lazy" alt=""' : ' alt="' + esc(x.name) + '"') + (art ? ' class="art"' : '') + ' src="' + esc(src) + '">' : '<span class="no-photo">Photo coming soon</span>';
   }
   function drawList(){
     var sort = SORTS[sortBy] || SORTS.dex;

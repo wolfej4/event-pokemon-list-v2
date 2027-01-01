@@ -188,7 +188,7 @@
     setStatus(el, full ? "Pulling the full catalog from N3D…" : "Checking N3D for new and changed designs…");
     api("/sync", { method:"POST", body:{ full: full } })
       .then(function(r){
-        var msg = "Sync finished: " + r.added + " new, " + r.updated + " updated. Sprites and evolution families update in the background over the next minute; keychain pictures take longer (progress is on the Pricing tab).";
+        var msg = "Sync finished: " + r.added + " new, " + r.updated + " updated. Sprites and evolution families update in the background over the next minute; checking which designs have keychains takes longer (progress is on the Pricing tab).";
         if (r.noImage) msg += " " + r.noImage + " of " + r.seen + " designs came back from N3D with no photo (check the container log for a sample if that's unexpected).";
         setStatus(el, msg, r.noImage && r.noImage === r.seen ? "bad" : "ok");
         return api("/settings");

@@ -57,14 +57,14 @@ panel for pricing, N3D sync, and pushing to Square. Light and dark mode on both.
 - **Keychains:** the design's pixel sprite printed flat with a hoop, regular
   colors only (no Shiny keychain). N3D says which designs have one; the others
   aren't offered (and lose their Square "Keychain" variation on the next push).
-  Pictures, colors and print time come from N3D after each sync. N3D only gives
-  them one design at a time, so the first run works through the catalog in the
-  background, paced by your key's rate limit, and carries on after a restart.
+  The picture is the design's sprite, which is what gets printed; N3D's own
+  keychain previews have "KC" across them. N3D only says whether there's a
+  keychain (and its colors and print time) one design at a time, so after a sync
+  the app works through the catalog in the background, paced by your key's rate limit, and carries on after a restart.
   The Pricing tab shows how far it is. Each design is asked about again when it
   changes, or after 30 days. A Hobbyist key only gets 100 requests per 30 days,
   so this uses at most 60 of them and continues the next month. Until a design
-  has been checked, its keychain is offered with the ball's photo. Pictures are
-  cached in `/app/data/keychains`.
+  has been checked, its keychain is offered.
   Priced by the same formula as the balls, from the keychain filament (g) and
   print time set under Keychains on the Pricing tab (N3D doesn't list the
   weight). "Offer keychains" turns them off everywhere. A design's own price in
